@@ -41,7 +41,7 @@ class _Host:
         self.skill_roots = (root / "omp" / "skills", root / "pi" / "skills")
         self.agent_config = root / "omp" / "config.yml"
         self.claude_json = root / ".claude.json"
-        self.claude_skills = root / "claude" / "skills"
+        self.skill_store = root / "store"
         self.hermes_config = root / "hermes" / "config.yaml"
         self.hermes_skills = root / "hermes" / "skills"
         self.agent_rules = root / "agents" / "AGENTS.md"
@@ -91,7 +91,7 @@ class _Host:
             ("agentic_env.configure_agent_mcps.HERMES_CONFIG_PATH", self.hermes_config),
             ("agentic_env.configure_agent_mcps.HERMES_SKILL_ROOT", self.hermes_skills),
             ("agentic_env.stack_doctor.CLAUDE_USER_CONFIG_PATH", self.claude_json),
-            ("agentic_env.configure_agent_mcps.CLAUDE_SKILL_ROOT", self.claude_skills),
+            ("agentic_env.configure_agent_mcps.CANONICAL_SKILL_ROOT", self.skill_store),
             ("agentic_env.install_skills_mcps.AGENT_RULES_PATH", self.agent_rules),
         ):
             stack.enter_context(patch(target, value))
@@ -129,11 +129,7 @@ class StackDoctorTests(unittest.TestCase):
     def test_leftover_excluded_descriptor_fails_until_configure_removes_it(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             host = _Host(Path(temp_dir).resolve())
-            allowed = host.claude_skills / "codebase-memory-mcp"
             leftover = host.skill_roots[1] / "codebase-memory-mcp"
-            _skill(host.claude_skills, "codebase-memory-mcp")
-            code, output = _run(host)
-            self.assertEqual(code, 0)
             _skill(host.skill_roots[1], "codebase-memory-mcp")
             original = (leftover / "SKILL.md").read_bytes()
             with host.patched():
@@ -156,7 +152,6 @@ class StackDoctorTests(unittest.TestCase):
             code, output = _run(host)
             self.assertEqual(code, 0)
             self.assertFalse(leftover.exists())
-            self.assertTrue(allowed.exists())
 
     def test_retired_ponytail_stub_fails_until_configure_removes_it(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -176,6 +171,23 @@ class StackDoctorTests(unittest.TestCase):
             self.assertEqual(code, 0)
             self.assertFalse(stub.exists())
             self.assertEqual((pack / "SKILL.md").read_text(encoding="utf-8"), "# ponytail\n")
+
+    def test_omp_copy_of_store_skill_fails_until_configure_removes_it(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            host = _Host(Path(temp_dir).resolve())
+            copy = host.skill_roots[0] / "tdd"
+            _skill(host.skill_store, "tdd")
+            _skill(host.skill_roots[0], "tdd")
+            code, output = _run(host)
+            self.assertEqual(code, 1)
+            self.assertIn(str(copy), output.replace("\n", ""))
+            self.assertIn("review any copy it keeps manually", " ".join(output.split()))
+
+            with host.patched():
+                self.assertTrue(configure_agent_mcps.remove_omp_store_copies(dry_run=False))
+            code, _ = _run(host)
+            self.assertEqual(code, 0)
+            self.assertFalse(copy.exists())
 
     def test_agent_rules_must_be_current_and_reach_omp(self) -> None:
         source = install_skills_mcps.AGENT_RULES_SOURCE.read_text(encoding="utf-8")
@@ -294,20 +306,20 @@ class StackDoctorTests(unittest.TestCase):
                     self.assertEqual(code, 0 if compliant else 1)
                     self.assertEqual(host.agent_config.read_bytes(), original)
 
-    def test_claude_skill_root_must_be_enabled_without_rewriting_config(self) -> None:
+    def test_skill_store_root_must_be_enabled_without_rewriting_config(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             host = _Host(Path(temp_dir))
             original = host.agent_config.read_text(encoding="utf-8").replace(
-                "  enableClaudeUser: true\n", ""
+                "  enableAgentsUser: true\n", ""
             )
             host.agent_config.write_text(original, encoding="utf-8")
             code, output = _run(host)
             self.assertEqual(code, 1)
-            self.assertIn("skills.enableClaudeUser", output)
+            self.assertIn("skills.enableAgentsUser", output)
             self.assertEqual(host.agent_config.read_text(encoding="utf-8"), original)
 
             host.agent_config.write_text(
-                original.replace("skills:\n", "skills:\n  enableClaudeUser: true\n"),
+                original.replace("skills:\n", "skills:\n  enableAgentsUser: true\n"),
                 encoding="utf-8",
             )
             code, _ = _run(host)
@@ -320,22 +332,22 @@ class StackDoctorTests(unittest.TestCase):
             cases = (
                 (
                     template.replace(
-                        "  enableClaudeUser: true\n",
-                        "  enableClaudeUser: false # enableClaudeUser: true\n",
+                        "  enableAgentsUser: true\n",
+                        "  enableAgentsUser: false # enableAgentsUser: true\n",
                     ),
                     1,
                 ),
                 (
                     template.replace(
-                        "  enableClaudeUser: true\n",
-                        "  nested:\n    enableClaudeUser: true\n",
+                        "  enableAgentsUser: true\n",
+                        "  nested:\n    enableAgentsUser: true\n",
                     ),
                     1,
                 ),
                 (
                     template.replace(
-                        "  enableClaudeUser: true\n",
-                        "  enableClaudeUser: 1\n",
+                        "  enableAgentsUser: true\n",
+                        "  enableAgentsUser: 1\n",
                     ),
                     1,
                 ),
@@ -348,8 +360,8 @@ class StackDoctorTests(unittest.TestCase):
                 ),
                 (
                     template.replace(
-                        "  enableClaudeUser: true\n",
-                        "  enableClaudeUser: true # configured skill root\n",
+                        "  enableAgentsUser: true\n",
+                        "  enableAgentsUser: true # configured skill root\n",
                     ),
                     0,
                 ),

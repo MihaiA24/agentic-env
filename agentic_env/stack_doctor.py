@@ -206,13 +206,20 @@ def _check_skills() -> list[Check]:
     # Curated skills are opt-in per skill: the installed set is the selection, so none
     # is required here. agentic-skill-drift checks the installed ones.
     stale = [*cfg.excluded_descriptors(), *cfg.retired_descriptors(cfg.OMP_SKILL_ROOTS)]
+    copies = cfg.omp_store_copies()
     return [
         Check(
             "no obsolete descriptors in OMP-loaded roots",
             not stale,
             ", ".join(map(str, stale)) if stale else "clean",
             f"{FIX_CONFIGURE}; review any descriptor it keeps manually",
-        )
+        ),
+        Check(
+            "no OMP copies of store skills",
+            not copies,
+            ", ".join(map(str, copies)) if copies else "clean",
+            f"{FIX_CONFIGURE}; review any copy it keeps manually",
+        ),
     ]
 
 

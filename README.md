@@ -218,11 +218,12 @@ Use this runbook when OMP already runs on the host. `agentic-bootstrap` converge
 
    ```yaml
    skills:
-     enableClaudeUser: true
-     enableAgentsUser: false
+     enableAgentsUser: true
    ```
 
-   OMP reads `~/.claude/skills`, whose links point into the canonical `~/.agents/skills` store. There is no `--skill-agent omp`. Keep the default `hermes,claude,codex` targets, or select both Claude and Codex: Claude provides OMP's discovery path and Codex populates the canonical store. A Claude-only install writes copies instead and does not create this layout on a fresh store. Claude Code does not need to run.
+   OMP reads the canonical `~/.agents/skills` store directly. If the mapping still has `enableAgentsUser: false` from an earlier version of this runbook, change it to `true`. Since OMP 19.3, OMP no longer reads `~/.claude/skills`, so you can delete `enableClaudeUser`. There is no `--skill-agent omp`. Keep the default `hermes,claude,codex` targets, or include `codex`: Codex populates the store that OMP reads. A Claude-only install writes copies under `~/.claude/skills` instead, and OMP does not see them. Claude Code does not need to run.
+
+   On first launch, OMP 19.3 offers to migrate the settings it used to inherit into `~/.omp/agent`. Accepting copies `~/.claude/skills` into `~/.omp/agent/skills`. OMP's own root outranks the store, so those copies keep their old text after the store updates. Step 3 deletes each copy that is identical to its store skill. It keeps and reports a copy that differs or is a symlink elsewhere. To resolve a kept copy, move any edits you want into the store, then delete the copy.
 
 3. **Converge the host.**
 
@@ -383,7 +384,7 @@ docker rm -f agentic-manual   # from the host, when finished
 Three things differ from the scripted run, which provides them through `env -i`:
 
 - **`UV_PROJECT_ENVIRONMENT` is required.** The repo mounts read-only, so `uv run` fails trying to write `.venv` inside it. Your host's `.venv` is also visible through the mount and points at an interpreter the container does not have.
-- **Skill targets decide where skills land.** `--skill-agent claude` writes real directories under `~/.claude/skills` and never creates `~/.agents/skills`, so `agentic-skill-drift` reports the whole roster as `missing`. Omit the flag, or include `codex`, to populate the canonical store.
+- **Skill targets decide where skills land.** `--skill-agent claude` writes real directories under `~/.claude/skills` and never creates `~/.agents/skills`, so `agentic-skill-drift` reports the whole roster as `missing` and OMP sees none of it. Omit the flag, or include `codex`, to populate the canonical store.
 - **A public clone can fail with a misleading auth error.** `Failed to clone … Authentication failed` accompanied by `expected flush after ref listing` can mean Git/libcurl corrupted the HTTP/2 ref advertisement. Remote packs still need Git. `clean-acceptance.sh` supplies `http.version=HTTP/1.1` through command-scope environment config, which survives its global/system config isolation. For a manual run, export `GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.version GIT_CONFIG_VALUE_0=HTTP/1.1`.
 
 ### Native Apple Silicon

@@ -17,7 +17,6 @@ from __future__ import annotations
 import argparse
 import contextlib
 import difflib
-import hashlib
 import io
 import json
 import os
@@ -41,7 +40,7 @@ from .install_skills_mcps import (
     SkillUpstream,
     load_skill_manifest,
 )
-from .skill_lock import CANONICAL_SKILL_ROOT, InvalidLock, load_lock
+from .skill_lock import CANONICAL_SKILL_ROOT, InvalidLock, digest_tree, load_lock
 
 BASELINE_PATH = Path(__file__).with_name("skill-fingerprints.json")
 CACHE_ROOT = (
@@ -91,23 +90,6 @@ class SkillStatus:
             value not in ("ok", UNKNOWN, "new", "skipped", "local", NOT_INSTALLED)
             for value in (self.source, self.install, self.upstream)
         )
-
-
-def digest_tree(root: Path | None) -> str | None:
-    """SHA256 over a skill directory: every file's relative path and bytes."""
-    if root is None or not root.is_dir():
-        return None
-    digest = hashlib.sha256()
-    files = sorted(
-        (path for path in root.rglob("*") if path.is_file()),
-        key=lambda path: path.relative_to(root).as_posix(),
-    )
-    for path in files:
-        digest.update(path.relative_to(root).as_posix().encode())
-        digest.update(b"\0")
-        digest.update(path.read_bytes())
-        digest.update(b"\0")
-    return digest.hexdigest()
 
 
 def diff_skill(before: Path | None, after: Path | None, before_label: str, after_label: str) -> str:

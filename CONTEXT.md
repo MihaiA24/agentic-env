@@ -213,7 +213,7 @@ Skill-specific states, distinct from the component lifecycle states above. A com
   - _Avoid_: Excluded, deprecated
 
 - **Skill store**
-  - `~/.agents/skills`, the canonical copy of every installed skill. `skills add` writes here and symlinks `~/.claude/skills/<name>` and `~/.hermes/skills/<name>` into it; Codex reads it directly. OMP mounts it through `~/.claude/skills` (`enableClaudeUser`), never as its own root (`enableAgentsUser: false`), so each skill loads once.
+  - `~/.agents/skills`, the canonical copy of every installed skill. `skills add` writes here and symlinks `~/.claude/skills/<name>` and `~/.hermes/skills/<name>` into it. Codex and OMP read it directly, OMP through `enableAgentsUser`.
   - _Avoid_: Recovery store, backup, archive
 
 - **Vendored pack**

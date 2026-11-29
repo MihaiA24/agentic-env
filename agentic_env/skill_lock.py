@@ -26,6 +26,23 @@ _EXCLUDED_FILES = frozenset({"metadata.json"})
 _EXCLUDED_DIRS = frozenset({".git", "__pycache__", "__pypackages__"})
 
 
+def digest_tree(root: Path | None) -> str | None:
+    """SHA256 over a skill directory: every file's relative path and bytes."""
+    if root is None or not root.is_dir():
+        return None
+    digest = hashlib.sha256()
+    files = sorted(
+        (path for path in root.rglob("*") if path.is_file()),
+        key=lambda path: path.relative_to(root).as_posix(),
+    )
+    for path in files:
+        digest.update(path.relative_to(root).as_posix().encode())
+        digest.update(b"\0")
+        digest.update(path.read_bytes())
+        digest.update(b"\0")
+    return digest.hexdigest()
+
+
 def lock_path() -> Path:
     """Where the CLI keeps the global lock: under `XDG_STATE_HOME` when that is set."""
     state = os.environ.get("XDG_STATE_HOME")

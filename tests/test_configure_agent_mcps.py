@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -488,33 +489,33 @@ known_plugin_toolsets:
     def test_omp_descriptor_cleanup_respects_scope_ownership_and_preview(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir).resolve()
-            omp, pi, claude = (root / name for name in ("omp", "pi", "claude"))
-            claude.mkdir()
-            omp.symlink_to(claude, target_is_directory=True)
-            pi.mkdir()
+            omp, pi, store = (root / name for name in ("omp", "pi", "store"))
+            for path in (omp, pi):
+                path.mkdir()
             graph = (configure_agent_mcps.SKILLS["codebase-memory-mcp"].body.rstrip() + "\n").encode()
-            managed, allowed, custom, linked, with_extra = (
-                pi / "codebase-memory-mcp", claude / "codebase-memory-mcp",
-                pi / "lean-ctx", pi / "agentmemory", claude / "agentmemory",
+            managed, custom, linked, with_extra = (
+                pi / "codebase-memory-mcp", pi / "lean-ctx", pi / "agentmemory", omp / "agentmemory",
             )
+            # A plain copy of a store skill, as OMP 19.3's first-launch migration writes it.
+            copied = omp / "tdd"
             memory = (configure_agent_mcps.SKILLS["agentmemory"].body.rstrip() + "\n").encode()
             external = root / "external"
             kept = {
-                allowed / "SKILL.md": graph,
+                store / "tdd" / "SKILL.md": b"# tdd\n",
                 custom / "SKILL.md": b"# my skill\n",
                 external / "SKILL.md": memory,
                 with_extra / "SKILL.md": memory,
                 with_extra / "preferences.json": b'{"user":true}',
-                claude / "lean-ctx" / "notes.md": b"# my notes\n",
+                omp / "lean-ctx" / "notes.md": b"# my notes\n",
             }
-            for path, content in {managed / "SKILL.md": graph, **kept}.items():
-                path.parent.mkdir(exist_ok=True)
+            for path, content in {managed / "SKILL.md": graph, copied / "SKILL.md": b"# tdd\n", **kept}.items():
+                path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(content)
             linked.symlink_to(external, target_is_directory=True)
             args = ["--agent", "omp", "--server", "codebase-memory-mcp"]
             with (
                 patch.object(configure_agent_mcps, "OMP_SKILL_ROOTS", (omp, pi)),
-                patch.object(configure_agent_mcps, "CLAUDE_SKILL_ROOT", claude),
+                patch.object(configure_agent_mcps, "CANONICAL_SKILL_ROOT", store),
                 patch.object(configure_agent_mcps, "OMP_MCP_PATHS", (root / "mcp.json",)),
                 patch.object(configure_agent_mcps, "OMP_AGENT_CONFIG_PATH", root / "config.yml"),
             ):
@@ -526,11 +527,44 @@ known_plugin_toolsets:
                     ):
                         self.assertEqual(configure_agent_mcps.main([*args, *flags]), 0)
                         self.assertEqual((managed / "SKILL.md").read_bytes(), graph)
+                        self.assertTrue(copied.exists())
                 self.assertEqual(configure_agent_mcps.main([*args, "--yes"]), 0)
             self.assertFalse(managed.exists())
+            self.assertFalse(copied.exists())
             self.assertEqual(linked.readlink(), external)
             for path, content in kept.items():
                 self.assertEqual(path.read_bytes(), content)
+
+    def test_omp_store_copy_cleanup_keeps_differing_and_linked_copies(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir).resolve()
+            store, omp, pi, elsewhere = (root / name for name in ("store", "omp", "pi", "elsewhere"))
+            for base in (store, omp, pi, elsewhere):
+                for name in ("same", "edited", "linked", "mounted"):
+                    (base / name / "references").mkdir(parents=True)
+                    (base / name / "SKILL.md").write_text(f"# {name}\n", encoding="utf-8")
+                    (base / name / "references" / "notes.md").write_text("notes\n", encoding="utf-8")
+            (omp / "edited" / "references" / "notes.md").write_text("my notes\n", encoding="utf-8")
+            for name, target in (("linked", elsewhere / "linked"), ("mounted", store / "mounted")):
+                shutil.rmtree(omp / name)
+                (omp / name).symlink_to(target, target_is_directory=True)
+            (omp / "own").mkdir()
+            (omp / ".DS_Store").write_bytes(b"\0")
+            with (
+                patch.object(configure_agent_mcps, "OMP_SKILL_ROOTS", (omp, pi)),
+                patch.object(configure_agent_mcps, "CANONICAL_SKILL_ROOT", store),
+            ):
+                copies = [omp / "edited", omp / "linked", omp / "same"]
+                self.assertEqual(configure_agent_mcps.omp_store_copies(), copies)
+                self.assertTrue(configure_agent_mcps.remove_omp_store_copies(dry_run=True))
+                self.assertEqual(configure_agent_mcps.omp_store_copies(), copies)
+                self.assertTrue(configure_agent_mcps.remove_omp_store_copies(dry_run=False))
+                self.assertEqual(configure_agent_mcps.omp_store_copies(), copies[:2])
+            self.assertEqual((omp / "edited" / "references" / "notes.md").read_text(encoding="utf-8"), "my notes\n")
+            self.assertTrue((store / "same" / "SKILL.md").is_file())
+            self.assertTrue((omp / "own").is_dir())
+            # OMP 19.3 no longer loads the legacy pi root, so its copies stay.
+            self.assertTrue((pi / "same" / "SKILL.md").is_file())
 
     def test_install_skills_omits_excluded_servers_on_omp(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:

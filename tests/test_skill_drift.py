@@ -14,7 +14,7 @@ from unittest.mock import patch
 
 from rich.console import Console
 
-from agentic_env import install_skills_mcps, skill_drift
+from agentic_env import install_skills_mcps, skill_drift, skill_lock
 from agentic_env.install_skills_mcps import load_skill_manifest
 
 
@@ -54,18 +54,18 @@ class DigestTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
             skill = _write_skill(root, "alpha", "body\n")
-            baseline = skill_drift.digest_tree(skill)
+            baseline = skill_lock.digest_tree(skill)
 
             (skill / "SKILL.md").write_text("body edited\n", encoding="utf-8")
-            edited = skill_drift.digest_tree(skill)
+            edited = skill_lock.digest_tree(skill)
 
             (skill / "SKILL.md").write_text("body\n", encoding="utf-8")
             (skill / "reference.md").write_text("extra\n", encoding="utf-8")
-            with_extra = skill_drift.digest_tree(skill)
+            with_extra = skill_lock.digest_tree(skill)
 
             self.assertNotEqual(baseline, edited)
             self.assertNotEqual(baseline, with_extra)
-            self.assertIsNone(skill_drift.digest_tree(root / "absent"))
+            self.assertIsNone(skill_lock.digest_tree(root / "absent"))
 
     def test_digest_is_path_sensitive(self) -> None:
         """Same bytes under a different name is a different package."""
@@ -74,7 +74,7 @@ class DigestTests(unittest.TestCase):
             first = _write_skill(root, "one", "body\n", {"a.md": "shared\n"})
             second = _write_skill(root, "two", "body\n", {"b.md": "shared\n"})
 
-            self.assertNotEqual(skill_drift.digest_tree(first), skill_drift.digest_tree(second))
+            self.assertNotEqual(skill_lock.digest_tree(first), skill_lock.digest_tree(second))
 
     def test_diff_includes_deleted_added_binary_and_unterminated_files(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -631,7 +631,7 @@ class BaselineTests(unittest.TestCase):
             self.assertEqual(entry["source"], "Owner/repo#v1.2.3")
             self.assertEqual(
                 entry["skills"],
-                {"alpha": skill_drift.digest_tree(cached / "alpha"), "beta": skill_drift.digest_tree(cached / "beta")},
+                {"alpha": skill_lock.digest_tree(cached / "alpha"), "beta": skill_lock.digest_tree(cached / "beta")},
             )
 
     def test_scoped_update_keeps_other_packs_verbatim(self) -> None:

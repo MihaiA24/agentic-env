@@ -6,6 +6,7 @@ import argparse
 import hashlib
 import json
 import os
+import shutil
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -26,6 +27,7 @@ from .common import (
     warn,
     write_atomic_text,
 )
+from .skill_lock import CANONICAL_SKILL_ROOT, digest_tree
 from .stack_metadata import AGENTMEMORY_VERSION, CONFIGURE_AGENT_CHOICES
 
 
@@ -103,9 +105,6 @@ OMP_SKILL_ROOTS = (
 )
 HERMES_CONFIG_PATH = Path.home() / ".hermes" / "config.yaml"
 HERMES_SKILL_ROOT = Path.home() / ".hermes" / "skills"
-# OMP loads ~/.claude/skills (skills.enableClaudeUser); ~/.agents/skills is the
-# skill store and stays unmounted as a root (skills.enableAgentsUser: false).
-CLAUDE_SKILL_ROOT = _HOME / ".claude" / "skills"
 
 
 def _parse(argv: list[str]) -> argparse.Namespace:
@@ -125,7 +124,11 @@ def _parse(argv: list[str]) -> argparse.Namespace:
         help="Agent to configure; repeatable. Default: interactive checkbox, or all with --yes.",
     )
     parser.add_argument("--yes", action="store_true", help="Select defaults without prompts")
-    parser.add_argument("--no-skills", action="store_true", help="Do not add or remove global skill descriptors")
+    parser.add_argument(
+        "--no-skills",
+        action="store_true",
+        help="Do not add or remove global skill descriptors or OMP copies of store skills",
+    )
     parser.add_argument(
         "--dry-run", action="store_true", help="Print actions without writing files"
     )
@@ -379,23 +382,11 @@ _LEGACY_DESCRIPTOR_HASHES = {
 RETIRED_DESCRIPTORS = ("ponytail",)
 
 
-def _is_claude_root(root: Path) -> bool:
-    if root == CLAUDE_SKILL_ROOT:
-        return True
-    try:
-        return root.samefile(CLAUDE_SKILL_ROOT)
-    except OSError:
-        return False
-
-
 def excluded_descriptors() -> list[Path]:
     """Excluded descriptors in OMP-loaded roots, including unowned ones for diagnosis."""
     paths = []
-    for root in dict.fromkeys((*OMP_SKILL_ROOTS, CLAUDE_SKILL_ROOT)):
-        claude_root = _is_claude_root(root)
+    for root in dict.fromkeys((*OMP_SKILL_ROOTS, CANONICAL_SKILL_ROOT)):
         for name in OMP_EXCLUDED_SERVERS:
-            if claude_root and name in CLAUDE_IMPORT_ALLOWED:
-                continue
             path = root / name
             if (path / "SKILL.md").is_file():
                 paths.append(path)
@@ -458,6 +449,46 @@ def remove_retired_descriptors(agents: list[str], *, dry_run: bool) -> bool:
     return _remove_descriptors(retired_descriptors(_skill_roots(agents)), dry_run=dry_run)
 
 
+def omp_store_copies() -> list[Path]:
+    """Entries in OMP's native skill root named like a store skill but stored elsewhere.
+
+    OMP 19.3's first-launch migration copies ~/.claude/skills into ~/.omp/agent/skills.
+    That root outranks the store, so a copy keeps its old text after the store updates.
+    OMP 19.3 no longer loads ~/.pi/agent/skills, so copies there are inert and left alone."""
+    root = OMP_SKILL_ROOTS[0]
+    try:
+        entries = sorted(root.iterdir())
+    except OSError:
+        return []
+    return [
+        path
+        for path in entries
+        if (CANONICAL_SKILL_ROOT / path.name / "SKILL.md").is_file()
+        and os.path.realpath(path) != os.path.realpath(CANONICAL_SKILL_ROOT / path.name)
+    ]
+
+
+def remove_omp_store_copies(*, dry_run: bool) -> bool:
+    """Delete copies identical to their store skill; keep and report the rest."""
+    ok_all = True
+    for path in omp_store_copies():
+        store = CANONICAL_SKILL_ROOT / path.name
+        try:
+            if path.is_symlink() or digest_tree(path) != digest_tree(store):
+                warn(f"{path}: kept; differs from {store} and outranks it in OMP. Review it manually")
+                continue
+            if dry_run:
+                skip(f"dry-run: would remove {path}")
+                continue
+            shutil.rmtree(path)
+        except OSError as exc:
+            warn(f"{path}: cannot remove this copy: {exc}")
+            ok_all = False
+            continue
+        ok(f"{path}: removed copy of {store}")
+    return ok_all
+
+
 def configure_omp(servers: list[McpServer], *, dry_run: bool) -> bool:
     # OMP registers no stack server: a new MCP_SERVERS entry needs a reason in OMP_EXCLUDED_SERVERS.
     for server in servers:
@@ -492,8 +523,8 @@ OMP_AGENT_CONFIG_CONTRACT = (
     ("compaction", "idleEnabled", True),
     ("compaction", "handoffSaveToDisk", True),
     ("compaction", "methodOrder", ["handoff", "remote", "soft"]),
-    ("skills", "enableClaudeUser", True),
-    ("skills", "enableAgentsUser", False),
+    # OMP reads the skill store directly; since v19.3 it ignores ~/.claude/skills.
+    ("skills", "enableAgentsUser", True),
 )
 
 
@@ -519,7 +550,7 @@ def omp_extension_paths(data: dict[str, object]) -> list[str]:
 def omp_config_drift(data: dict[str, object]) -> list[str]:
     """Contract settings missing from a parsed OMP agent config; empty when compliant.
 
-    Values must match with the same YAML type: ``enableClaudeUser: 1`` is drift."""
+    Values must match with the same YAML type: ``enableAgentsUser: 1`` is drift."""
     missing: list[str] = []
     for block, key, expected in OMP_AGENT_CONFIG_CONTRACT:
         section = data.get(block)
@@ -661,7 +692,8 @@ def main(argv: list[str] | None = None) -> int:
     install_matching_skills = not args.no_skills
     if not non_interactive and install_matching_skills:
         install_matching_skills = ask(
-            "Add missing global skill descriptors and remove obsolete agentic-env descriptors",
+            "Add missing global skill descriptors, remove obsolete agentic-env descriptors "
+            "and OMP copies of store skills",
             default=True,
             non_interactive=non_interactive,
         )
@@ -677,6 +709,7 @@ def main(argv: list[str] | None = None) -> int:
         ok_all = converge_omp_agent_config(dry_run=args.dry_run) and ok_all
         if install_matching_skills:
             ok_all = remove_excluded_descriptors(dry_run=args.dry_run) and ok_all
+            ok_all = remove_omp_store_copies(dry_run=args.dry_run) and ok_all
     if install_matching_skills:
         ok_all = remove_retired_descriptors(agents, dry_run=args.dry_run) and ok_all
         ok_all = install_skills(agents, server_names, dry_run=args.dry_run) and ok_all

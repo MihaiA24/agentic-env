@@ -77,7 +77,7 @@ The skills picker lists one row per skill under its pack heading, plus an `All o
 agentic-install-skills-mcps --agent-rules --yes
 ```
 
-This writes `~/.agents/AGENTS.md`. A file you wrote at that path is kept as `AGENTS.md.agentic-env.bak`, beside the link target when the path is a symlink, and a file with the same content is left alone. Later updates replace only the managed file, whose first line marks it, so that backup keeps your file. The guided installer asks for it after the MCP picker, with yes as the default, and says when it would replace your file and where the old one is kept. The doctor fails while the file is missing, differs from the shipped one, or is hidden from OMP by your own `~/.omp/agent/AGENTS.md` (see the table).
+This writes `~/.agents/AGENTS.md`. The installer saves your first personal file as `AGENTS.md.agentic-env.bak`, beside the link target when the path is a symlink. It never replaces that backup. If you later put a different personal file at the rules path, the installer leaves both files alone until you move the existing backup aside. Identical rules are left alone, and an updated managed file does not need another backup. The doctor fails if the rules are missing, differ from the shipped rules, or are hidden by your own `~/.omp/agent/AGENTS.md` (see the table).
 
 Each harness finds the file differently:
 
@@ -223,7 +223,9 @@ Use this runbook when OMP already runs on the host. `agentic-bootstrap` converge
 
    OMP reads the canonical `~/.agents/skills` store directly. If the mapping still has `enableAgentsUser: false` from an earlier version of this runbook, change it to `true`. Since OMP 19.3, OMP no longer reads `~/.claude/skills`, so you can delete `enableClaudeUser`. There is no `--skill-agent omp`. Keep the default `hermes,claude,codex` targets, or include `codex`: Codex populates the store that OMP reads. A Claude-only install writes copies under `~/.claude/skills` instead, and OMP does not see them. Claude Code does not need to run.
 
-   On first launch, OMP 19.3 offers to migrate the settings it used to inherit into `~/.omp/agent`. Accepting copies `~/.claude/skills` into `~/.omp/agent/skills`. OMP's own root outranks the store, so those copies keep their old text after the store updates. Step 3 deletes each copy that is identical to its store skill. It keeps and reports a copy that differs or is a symlink elsewhere. To resolve a kept copy, move any edits you want into the store, then delete the copy.
+   On first launch, OMP 19.3 offers to migrate previously inherited settings. If you accept, it can copy Claude skills into `~/.omp/agent/skills`, which takes precedence over the canonical store. Make that choice before refreshing the store, so you can still compare unchanged copies against their original packages.
+
+   Run `omp skill list --json` in a project without its own copy of the skill. Find the skill by `name` in `skills` and read its `filePath`. If that path points to `~/.omp/agent/skills` instead of `~/.agents/skills`, compare the whole package, not just `SKILL.md`. If you want the store version, move the native package to a backup outside the loaded roots. Rerun the listing and confirm the store path. Restore the backup if the listing does not resolve the store copy. Bootstrap and configure do not remove these packages.
 
 3. **Converge the host.**
 
@@ -231,7 +233,7 @@ Use this runbook when OMP already runs on the host. `agentic-bootstrap` converge
    agentic-bootstrap
    ```
 
-   The skills lock is `$XDG_STATE_HOME/skills/.skill-lock.json`, else `~/.agents/.skill-lock.json`. Convergence stops before updating skills or their CLI if an existing lock is unreadable, malformed, or unsupported. Restore or repair the lock at the reported path. Bootstrap refreshes the roster skills the lock records and offers missing roster skills once on a terminal. The picker starts with `default`-profile skills checked and records every name shown, whether selected or not. With `--yes` or no terminal, nothing is offered or recorded. A missing lock, or a valid lock with no roster skills and no previous offers, takes the `--skill-profile` packs (`default` unless overridden).
+   The skills lock is `$XDG_STATE_HOME/skills/.skill-lock.json`, else `~/.agents/.skill-lock.json`. Convergence stops before updating skills or their CLI if the lock is unreadable, malformed, or unsupported. Restore or repair the lock at the reported path. Bootstrap refreshes held roster skills and reports untracked destination conflicts. It skips only the affected target for a selected skill, but stops the skills install if no safe target remains. For example, a bundled Hermes category named `research` stays in place while the curated `research` skill goes to the canonical store and Claude. On a terminal, bootstrap offers missing roster skills with `default` choices checked. Declined choices are not offered again; selected skills that did not install can be retried. With `--yes` or no terminal, nothing is offered or recorded. A missing lock, or a valid lock with no roster skills and no previous offers, takes the `--skill-profile` packs (`default` unless overridden).
 
    Skills that left the roster are listed under `dropped` in [the manifest](agentic_env/skill-packs.json). [Decisions §6](DECISIONS_AI_TOOLING.md#6-skills) gives each drop's date and reason. Bootstrap removes an unchanged canonical package and verified links to it only when the lock identifies a configured curated source. Older vendored paths that no longer match, edited or untracked packages, and independent copies are kept and reported. Review the reported installation before removing anything by hand.
 
@@ -245,7 +247,7 @@ Use this runbook when OMP already runs on the host. `agentic-bootstrap` converge
 
    Doctor checks stack wiring and requires no curated skill. Drift checks the curated skills you installed; one you left out shows `not installed` and is not drift. Add `--skill-profile <name>` to require every skill of that profile, so a skipped one reports `missing`. For remote packs, `foreign:<source>` concerns recorded provenance, not necessarily different file contents. Vendored packs are judged by their reviewed source bytes; stale native-CLI lock origins do not override matching content. An upstream `unknown` is unverified, not a pass. If the upstream lookup is unavailable, use `--no-upstream` for a separate source/install check. Do not use `--update-baseline` just to clear warnings.
 
-5. **Start a new OMP session and check discovery.** Ask OMP to read `skill://<selected-name>` and report its name without executing the recipe. Check one selected skill from each installed pack; for Matt/pstack, `writing-for-agents` and `how` are examples if selected. OMP hides manual-only skills from automatic discovery but still loads them by name.
+5. **Check discovery after refresh.** Run `omp skill list --json` again from the target project. Check the resolved path of one selected skill from each installed pack. A matching name is not enough: a project skill or native copy can hide the store's version. Manual-only skills can still be loaded by name.
 
 6. **Test workflows separately.** Installation and named loading do not prove end-to-end behavior. Exercise the chosen methods on bounded tasks and keep the evidence. Doctor and drift checks are not proof of a bug fix, downstream safety, or verifier coverage. See the [recorded verification scope](docs/skills-workflow-recheck-2026-09-21.md). To start work in a repository, follow the [pstack workflow](guides/poteto-workflow.md) and [skill routing](guides/skill-routing.md) guides.
 
@@ -413,16 +415,18 @@ git add local-ci.attestation && git commit -m "chore: attest local checks"
 ./local-ci.sh --verify            # or --verify <ref>, e.g. a fetched PR head
 ```
 
-The gate exports the committed HEAD with `git archive`, so uncommitted and untracked files are never tested. It runs the Python suite and both Bun hook suites first, then Debian, Arch and (on Apple Silicon) native macOS acceptance in parallel, each through fresh installation, an explicit isolated update and checks-only. Logs stay in the printed temporary directory when a leg fails. On Apple Silicon the amd64 containers run under emulation.
+The gate exports the committed HEAD with `git archive`, so uncommitted and untracked files are never tested. It runs the Python suite and both Bun hook suites first, then Debian, Arch and (on Apple Silicon) native macOS acceptance in parallel, each through fresh installation, an explicit isolated update and checks-only. On Apple Silicon the amd64 containers run under emulation. Failures keep their logs in the printed temporary directory. If HEAD advances to a different tree, the completed run exits 1 and keeps its logs and attestation there instead of replacing the checkout's attestation.
 
 #### Host-wide artifact cache
 
 The gate defaults to `${XDG_CACHE_HOME:-$HOME/.cache}/agentic-env/local-ci`,
-outside the exported tree and temporary acceptance directories. Override it with
-an absolute `AGENTIC_CI_CACHE_ROOT`. No branch/PR keys or automatic pruning:
-older pinned artifacts remain available to other branches. Targets are separate
-`debian-amd64`, `arch-amd64`, and `macos-arm64` directories; host unit-test uv
-downloads use a separate host-platform directory.
+outside the exported tree and temporary acceptance directories. Set
+`AGENTIC_CI_CACHE_ROOT` only to a dedicated, absolute cache path. Neither it
+nor any cache directory the gate writes or mounts can be inside a Git checkout.
+Derived cache directories must not be symlinks.
+There are no branch/PR keys or automatic pruning. Older pinned artifacts remain
+available to other branches. Targets use separate `debian-amd64`, `arch-amd64`,
+and `macos-arm64` directories. Host unit tests use a separate uv cache for their platform.
 
 Each run still creates fresh HOME/configuration, installed binaries, Python
 installations, virtual environments, tool environments, npm prefixes and npx

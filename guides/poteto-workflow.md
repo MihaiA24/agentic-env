@@ -10,6 +10,12 @@ Steps 0–4 run once per repository. Step 5 is the daily loop and step 6 is the 
 
 Set up the host once with the [README runbook](../README.md#refresh-skills-on-an-existing-omp-host), or the [copy route](../README.md#python-only-copy-on-windows) on Windows. The runbook's `agentic-bootstrap` updates the agents and refreshes the skills, and its final doctor flags anything left. An older Claude Code can ignore the `AGENTS.md` rules from [step 4](#4-point-every-agent-at-the-verifier). Start your agent in the project's root.
 
+Before step 2, make sure the runtime loads the current `create-verification-skill`:
+
+- **Managed install:** If you declined the generator in the converge picker, bootstrap does not offer it again. From a refreshed management CLI, select it explicitly: `agentic-install-skills-mcps --skill-pack pstack --skill create-verification-skill --yes`. Keep the default targets so OMP can read the canonical `~/.agents/skills` store.
+- **Standalone copy:** Use the [standalone refresh procedure](../README.md#verify-and-refresh-standalone-copies). Bootstrap does not refresh these copies, and the Python-only copier refuses to overwrite one.
+- **Check discovery:** In a fresh project session, load the skill by name without running its recipe. Check the exact `SKILL.md` path and compare it with the reviewed source. In OMP, `omp skill list --json` shows the source path and `omp read skill://create-verification-skill` shows the text. If OMP loads an older copy from `~/.omp/agent/skills`, resolve the shadowing using the [OMP runbook](../README.md#refresh-skills-on-an-existing-omp-host). OMP 19.3 does not read `~/.claude/skills`.
+
 ### Invoke skills in your harness
 
 The prompts below write `/name`. Use your harness's form:
@@ -25,14 +31,15 @@ pstack skills are manual-only, except `/technical-writing`, which the agent also
 
 ## 1. Get one user path running
 
-The verifier needs a working app to drive. For an existing app, go to [Add static guardrails](#add-static-guardrails). The step 2 generator fixes or reports a broken startup before it writes anything.
+The verifier needs a working app to drive. For an existing app, go to [Add static guardrails](#add-static-guardrails). Before generating files, step 2 checks startup in isolation and reports any blocker without fixing product code.
 
 For an empty repository, pick a stack you can control well and one useful outcome. For what makes a stack controllable, see [Part 1: verification is the foundation](poteto-workflow-background.md#part-1-verification-is-the-foundation). Then build the smallest working path:
 
 ```text
-Build the smallest working path for [user outcome] with [stack]. Run it
-with disposable data, prove the outcome through the real UI or public
-API, and document the launch command and prerequisites.
+Build the smallest working path for [user outcome] with [stack].
+Before starting it, set up disposable data and a safe environment.
+Prevent the app from loading my .env or credentials. Prove the outcome
+through the real UI or public API and document how to launch it.
 ```
 
 ### Add static guardrails
@@ -56,7 +63,7 @@ Set up lint rules, types, and import boundaries before agents write much code in
    file]; use [replacement] instead. Ban it in [directories].
    ```
 
-`/correct` is in the `default` profile. It adds each ban with the repository's own tools and proves that each new check fails on that past mistake. No disable comment can turn a ban off. The agent may propose an exception, scoped to one file in the lint configuration, but adds it only when you tell it to.
+`/correct` is in the `default` profile. It adds each ban with the repository's own tools and proves that each new check fails on that past mistake. No disable comment can turn a ban off. The agent can propose an exception scoped to one file in the lint configuration. You decide whether to apply it yourself.
 
 ## 2. Create the verifier and its CLI
 
@@ -69,8 +76,8 @@ can do, which features are mapped, and what is unproven or unmapped.
 
 The skill needs your input at these points:
 
-1. **Review the inventory.** The skill reads the repository and shows the stack, each surface with its features, the driver and debug tools it proposes for each surface, and the features it will map first. Tell it what is missing or wrong. When the stack offers no debug tools for a surface, the inventory proposes a dev-only sidecar or a debugger bridge. Agree to one before the skill builds the CLI. If the agent starts writing files without showing an inventory, the installed skill is probably out of date. Stop the run and repeat [step 0](#0-prepare-the-host).
-2. **Read the hand-off.** By now the skill has written `.agents/skills/verify-<app>/`: a `SKILL.md`, the driver CLI, a smoke test, and a feature map of the three to five features users reach most. It has proved one feature end to end, run every other recipe and each debug command once, and seen the smoke test pass with the repository's own runner. It has also caused each kind of failure once and seen JSON each time. It has launched two checkouts at the same moment, and the result matched the skill's claim: both ran, or the second was refused with JSON naming the holder. Read the evidence for the proved feature. The hand-off also lists:
+1. **Review the inventory.** The skill reads the repository and shows the stack, each surface with its features, the proposed driver and debug tools, and the features it will map first. Tell it what is missing or wrong. If it proposes a dev-only sidecar or debugger bridge, agree to it before generation. The startup preflight uses disposable state, not your `.env` or credentials. If the agent starts writing project files before showing the inventory, stop and check the loaded generator using [step 0](#0-prepare-the-host).
+2. **Read the hand-off.** The skill has written `.agents/skills/verify-<app>/`: a `SKILL.md`, the driver CLI, a smoke test, and a map of the three to five features users reach most. It has proved one feature end to end, run every other recipe and debug command once, and run the smoke test by explicit path. It has observed the failure JSON and cleanup after a failed smoke step. It has tested the same candidate in two checkouts, including uncommitted inputs, and shown the overlap, refusal, and reacquisition results its isolation rules promise. Read the evidence for the proved feature. The hand-off also lists:
    - Recipes marked unproven. A recipe that fails for a reason outside the repository, such as a missing system tool, comes with the command that failed.
    - Environments this machine cannot provide, such as another OS, a desktop session, or an external service. For each one the hand-off proposes a way to recreate it, such as a container image, a VM, or an emulator. The skill installs nothing, and you choose which proposal to use.
    - Every variant, feature, and surface that the map leaves out, including each documented variant that no recipe drives. The hand-off asks which to map next.
@@ -148,7 +155,7 @@ A proposed check is trusted only after you approve it as in step 3.
 
 `/code-review` freezes a snapshot that includes uncommitted and untracked files, so you do not need to commit first. A repository with no commits has no baseline; ask for a direct read-only review of the files instead.
 
-Only one agent drives an app instance at a time. To work in parallel, first watch the verifier run two checkouts at the same moment. Then give each agent its own checkout (a worktree). The verifier CLI derives each checkout's ports, profile and data, and refuses an instance another checkout started. Some verifiers share one resource across checkouts, such as an iOS simulator or the server of a sibling repository. Such a verifier holds a lock from launch to cleanup and refuses a second run, so agents take turns.
+Only one agent drives an app instance at a time. Before working in parallel, check the verifier's two-checkout proof for the same candidate. Give each agent its own checkout when the proof shows independent ports, profiles, and data. A verifier that shares a resource across checkouts, such as an iOS simulator or a sibling server, holds its lock from launch through cleanup, including during `doctor`. Its proof shows the second run refused with the holder named, then successful after cleanup. Agents take turns on that resource.
 
 ## 6. Keep the verifier sharp
 

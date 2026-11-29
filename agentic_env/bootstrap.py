@@ -183,6 +183,10 @@ def _bootstrap_plan(args: argparse.Namespace) -> list[BootstrapPhase] | None:
         for skill_agent in split_csv(args.skill_agent):
             skill_args.extend(["--skill-agent", skill_agent])
     else:
+        if not args.skip_install_skills:
+            manifest = install_skills_mcps.load_skill_manifest(install_skills_mcps.SKILL_PACK_CONFIG_PATH)
+            if manifest is None or manifest.profile(args.skill_profile) is None:
+                return None
         install_args = ["--all", "--update", "--yes"]
         skill_args = ["--converge", "--all-mcps", "--agent-rules", "--skill-profile", args.skill_profile]
         if args.yes:

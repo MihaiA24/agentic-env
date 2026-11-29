@@ -46,25 +46,12 @@ fi
 _uv_cache="$_smoke_home/.cache/uv"
 _npm_cache="$_smoke_home/.cache/npm"
 if [ -n "${AGENTIC_ACCEPTANCE_CACHE:-}" ]; then
-  case "$AGENTIC_ACCEPTANCE_CACHE" in
-    /*) ;;
-    *) echo "AGENTIC_ACCEPTANCE_CACHE must be an absolute path" >&2; exit 1 ;;
-  esac
-  mkdir -p "$AGENTIC_ACCEPTANCE_CACHE"
-  _cache="$(CDPATH= cd "$AGENTIC_ACCEPTANCE_CACHE" && pwd -P)"
-  case "$_cache/" in
-    //|"$_real_home/"|"$_smoke_home/"*|"$_SCRIPT_DIR/"*)
-      echo "Acceptance cache must be outside the checkout and acceptance HOME, not real HOME or /" >&2
-      exit 1 ;;
-  esac
-  if [ "$(git -C "$_cache" rev-parse --is-inside-work-tree 2>/dev/null || true)" = true ]; then
-    echo "Acceptance cache must not be inside a Git worktree" >&2
-    exit 1
-  fi
-  for _directory in "$_cache/artifacts" "$_cache/uv" "$_cache/python-downloads" "$_cache/npm" "$_cache/npm/_cacache"; do
-    [ ! -L "$_directory" ] || { echo "Acceptance cache directory must not be a symlink: $_directory" >&2; exit 1; }
-    mkdir -p "$_directory"
-  done
+  . "$_SCRIPT_DIR/acceptance-cache.sh"
+  _cache=$(resolve_cache_root AGENTIC_ACCEPTANCE_CACHE "$AGENTIC_ACCEPTANCE_CACHE" \
+    "$_real_home" "$_smoke_home" "$_SCRIPT_DIR")
+  validate_acceptance_cache "$_cache"
+  validate_cache_dirs "$_smoke_home/.cache" "$_npm_cache"
+  mkdir -p "$_cache/artifacts" "$_cache/uv" "$_cache/python-downloads" "$_cache/npm/_cacache"
   mkdir -p "$_npm_cache"
   if [ -L "$_npm_cache/_cacache" ]; then
     [ "$(readlink "$_npm_cache/_cacache")" = "$_cache/npm/_cacache" ] || {

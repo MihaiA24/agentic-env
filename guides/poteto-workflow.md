@@ -70,7 +70,7 @@ can do, which features are mapped, and what is unproven or unmapped.
 The skill needs your input at these points:
 
 1. **Review the inventory.** The skill reads the repository and shows the stack, each surface with its features, the driver and debug tools it proposes for each surface, and the features it will map first. Tell it what is missing or wrong. When the stack offers no debug tools for a surface, the inventory proposes a dev-only sidecar or a debugger bridge. Agree to one before the skill builds the CLI. If the agent starts writing files without showing an inventory, the installed skill is probably out of date. Stop the run and repeat [step 0](#0-prepare-the-host).
-2. **Read the hand-off.** By now the skill has written `.agents/skills/verify-<app>/`: a `SKILL.md`, the driver CLI, a smoke test, and a feature map of the three to five features users reach most. It has proved one feature end to end, run every other recipe and each debug command once, and run the smoke test with the repository's own runner. It has also caused each kind of failure once, and each one printed JSON. It has launched two checkouts at the same moment, and either both ran or the second one was refused. Read the evidence for the proved feature. The hand-off also lists:
+2. **Read the hand-off.** By now the skill has written `.agents/skills/verify-<app>/`: a `SKILL.md`, the driver CLI, a smoke test, and a feature map of the three to five features users reach most. It has proved one feature end to end, run every other recipe and each debug command once, and seen the smoke test pass with the repository's own runner. It has also caused each kind of failure once and seen JSON each time. It has launched two checkouts at the same moment, and the result matched the skill's claim: both ran, or the second was refused with JSON naming the holder. Read the evidence for the proved feature. The hand-off also lists:
    - Recipes marked unproven. A recipe that fails for a reason outside the repository, such as a missing system tool, comes with the command that failed.
    - Environments this machine cannot provide, such as another OS, a desktop session, or an external service. For each one the hand-off proposes a way to recreate it, such as a container image, a VM, or an emulator. The skill installs nothing, and you choose which proposal to use.
    - Every variant, feature, and surface that the map leaves out, including each documented variant that no recipe drives. The hand-off asks which to map next.
@@ -85,8 +85,9 @@ A check pins a scenario you will maintain: a concrete behavior, an end-to-end us
 Add a check to the /verify-<app> CLI for each scenario below. A check
 uses fixed input, seeds and clock, compares the result with an
 expected result, exits non-zero on a mismatch, and prints JSON with
-the difference and the evidence path. `check all` runs every check and
-prints one JSON summary. A performance check takes a baseline ref,
+the difference and the evidence path. `check all` runs every check,
+prints one JSON summary with each check's result, and exits non-zero
+if any check fails. A performance check takes a baseline ref,
 alternates at least five runs of each side, confirms the work ran, and
 reports median and spread. Reuse the repository's own runner and tests.
 Show me the evidence for each check.
@@ -104,13 +105,14 @@ check from a clean start, following the skill as written. Then, for each
 behavior and end-to-end check, break the product code once in a scratch
 change so the user gets a wrong result, not only a different message.
 Leave checks, expected results and tests unchanged. Show me the check
-failing, and revert. Report each missing command, prerequisite or step
-instead of working around it.
+failing on the wrong result, not on a stale-build refusal, and revert.
+Report each missing command, prerequisite or step instead of working
+around it.
 ```
 
 Read the evidence and every expected result yourself. When they are right, commit them: they are now the approved behavior. Otherwise, send the report back to the session that wrote the checks, fix the verifier, and run this step again.
 
-Before you approve the slowdown limit of a performance check, run the comparison at least three times. Set the limit above the largest difference between those runs, or the check fails on noise.
+Before you approve the slowdown limit of a performance check, run the check at least three times with the current revision as its baseline. Every slowdown or speedup those runs report is noise. Approve a limit only above the largest of them.
 
 ## 4. Point every agent at the verifier
 
@@ -146,7 +148,7 @@ A proposed check is trusted only after you approve it as in step 3.
 
 `/code-review` freezes a snapshot that includes uncommitted and untracked files, so you do not need to commit first. A repository with no commits has no baseline; ask for a direct read-only review of the files instead.
 
-Only one agent drives an app instance at a time. To work in parallel, give each agent its own checkout (a worktree), once you have seen the verifier run two checkouts at the same moment. The verifier CLI derives each checkout's ports, profile and data, and refuses an instance another checkout started. Some verifiers share one resource across checkouts, such as an iOS simulator or the server of a sibling repository. Such a verifier holds a lock from launch to cleanup and refuses a second run, so agents take turns.
+Only one agent drives an app instance at a time. To work in parallel, first watch the verifier run two checkouts at the same moment. Then give each agent its own checkout (a worktree). The verifier CLI derives each checkout's ports, profile and data, and refuses an instance another checkout started. Some verifiers share one resource across checkouts, such as an iOS simulator or the server of a sibling repository. Such a verifier holds a lock from launch to cleanup and refuses a second run, so agents take turns.
 
 ## 6. Keep the verifier sharp
 
@@ -160,7 +162,7 @@ The skill checks every mapped feature against the source, runs the verifier's sm
 
 Read the diff afterwards. The skill may edit the verifier scripts that hold the checks. The prompt and the `AGENTS.md` rule tell it not to change an expected result, but nothing enforces them. A changed expected result is a change for you to approve, not drift.
 
-A verifier from an older generator can lack parts that step 2 now requires, such as the smoke test or the proofs for failure output and parallel runs. If the verifier has a feature map, add this sentence to the prompt above: `Compare the verifier with the current create-verification-skill, show me what it lacks, and wait for my answer before you edit.` Without a feature map, `/maintain-verification-skill` stops. Extend that verifier with the generator instead:
+A verifier from an older generator can lack parts that step 2 now requires, such as the smoke test or the proofs for failure output and parallel runs. If the verifier has a feature map, add this sentence to the prompt above: `Read the installed create-verification-skill, list what the verifier lacks, and wait for my answer before you edit.` Without a feature map, `/maintain-verification-skill` stops. Extend that verifier with the generator instead:
 
 ```text
 /create-verification-skill for this repository. A verifier already

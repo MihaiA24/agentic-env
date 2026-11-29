@@ -60,7 +60,7 @@ The talk reports the results on her team's agent app: 11,000 pull requests shipp
 | `/control-app` | The `/verify-<app>` skill you generate in step 2. It stays model-invocable so that agents load it through the step 4 `AGENTS.md` rule. Her example verifier is manual-only. |
 | A CLI of drive commands | The same CLI, plus checks with expected results you approve (steps 2–3) |
 | `.cursor/skills/verify-<app>/references/features/` | `.agents/skills/verify-<app>/features/` |
-| Cursor cloud agents and `/swarm` | Local agents, each with its own checkout, ports, profile and data, kept apart by the verifier CLI; no cloud fan-out |
+| Cursor cloud agents and `/swarm` | Local agents, each with its own checkout, ports, profile and data. They run side by side only after the verifier has proved it ([step 5](poteto-workflow.md#5-build-with-the-verifier)). No cloud fan-out. |
 | `/architect` with a cross-model judge | `/codebase-design` (Design It Twice) plus prototypes |
 | Multi-phase plan playbook | `/to-spec` or `/to-tickets` |
 | Dr Eggbot, routines and automations | Not included. Step 6 says how to schedule runs yourself. |

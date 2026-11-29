@@ -11,6 +11,8 @@ Nothing is written.
 from __future__ import annotations
 
 import argparse
+import os
+import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -22,7 +24,6 @@ from . import install_skills_mcps
 from .common import cmd_exists, cmd_version_at_least, console, load_json_object
 from .stack_metadata import STACK_VERSION_FLOORS
 
-CLAUDE_USER_CONFIG_PATH = Path.home() / ".claude.json"
 SECONDARY_AGENTS = ("hermes", "claude", "codex", "agentmemory")
 
 FIX_CONFIGURE = "agentic-configure-agent-mcps --yes"
@@ -127,41 +128,47 @@ def _check_omp_mcp(path: Path) -> list[Check]:
     return checks
 
 
-def _check_claude_import() -> list[Check]:
-    """OMP's claude-import mounts ~/.claude.json servers: excluded names (bar
-    `cfg.CLAUDE_IMPORT_ALLOWED`) and read-interception prose are forbidden there too."""
-    prose = "~/.claude.json: no read-interception prose"
-    absent = "~/.claude.json: excluded servers absent"
-    if not CLAUDE_USER_CONFIG_PATH.exists():
-        return [Check(prose, True, "absent"), Check(absent, True, "absent")]
-    loaded = _mcp_servers(CLAUDE_USER_CONFIG_PATH)
-    if loaded is None:
-        return [Check(prose, False, "unreadable JSON", "fix ~/.claude.json by hand")]
-    servers = loaded[0]
+def _check_claude_import(paths: tuple[Path, Path]) -> list[Check]:
+    """Legacy OMP uses the first user file with any MCP servers."""
+    checks = []
+    for path in paths:
+        if not path.exists():
+            continue
+        label = _short(path)
+        loaded = _mcp_servers(path)
+        if loaded is None:
+            checks.append(Check(
+                f"{label}: no read-interception prose", False, "unreadable JSON",
+                f"review {label} or opt out of Claude discovery in OMP",
+            ))
+        elif loaded[0]:
+            servers = loaded[0]
+            break
+    else:
+        return checks
     hits = _interception_prose(servers)
     forbidden = [name for name in cfg.OMP_EXCLUDED_SERVERS if name not in cfg.CLAUDE_IMPORT_ALLOWED]
     mounted = [name for name in forbidden if name in servers]
-    return [
+    return checks + [
         Check(
-            prose,
+            f"{label}: no read-interception prose",
             not hits,
             ", ".join(hits) if hits else "clean",
-            "delete mcpServers.<name> from ~/.claude.json" if hits else "",
+            f"review mcpServers in {label} or opt out of Claude discovery in OMP" if hits else "",
         ),
         Check(
-            absent,
+            f"{label}: excluded servers absent",
             not mounted,
             ", ".join(mounted) if mounted else ", ".join(forbidden),
-            " && ".join(f"delete mcpServers.{name} from ~/.claude.json" for name in mounted),
+            f"review mcpServers in {label} or opt out of Claude discovery in OMP" if mounted else "",
         ),
     ]
 
 
-def _check_agent_config() -> list[Check]:
+def _check_agent_config(data: dict[str, object] | None) -> list[Check]:
     path = cfg.OMP_AGENT_CONFIG_PATH
     if not path.exists():
         return [Check("~/.omp/agent/config.yml present", False, "missing", FIX_CONFIGURE)]
-    data = cfg.load_yaml_object(path)
     if data is None:
         return [Check("config.yml stack contract", False, "unreadable YAML", "fix ~/.omp/agent/config.yml by hand")]
     missing = cfg.omp_config_drift(data)
@@ -186,28 +193,66 @@ def _check_agent_config() -> list[Check]:
     return checks
 
 
+def _imports_rules(text: str, native: Path, managed: Path) -> bool:
+    """Follow OMP's direct @path grammar; code spans and fences are literal."""
+    fence = ""
+    for line in text.split("\n"):
+        marker = re.match(r"[ \t]*(`{3,}|~{3,})", line)
+        if marker:
+            run = marker[1]
+            if not fence:
+                fence = run
+            elif run.startswith(fence):
+                fence = ""
+            continue
+        if fence:
+            continue
+        for token in re.finditer(r"(?:^|[ \t])@([./~A-Za-z0-9_-](?:\\ |[^\s])*)", line):
+            if len(re.findall(r"`+", line[:token.start(1)])) % 2:
+                continue
+            ref = token[1].rstrip(""".,;:!?)]}"'""").replace(r"\ ", " ")
+            if not ref or "\0" in ref:
+                continue
+            target = Path.home() / ref[2:] if ref.startswith("~/") else native.parent / ref
+            try:
+                if managed.samefile(os.path.abspath(target)):
+                    return True
+            except OSError:
+                continue
+    return False
+
+
 def _check_agent_rules() -> list[Check]:
     # Bootstrap installs the managed rules on every host. OMP keeps one user context file,
     # and a non-empty ~/.omp/agent/AGENTS.md outranks ~/.agents/AGENTS.md unless it imports it.
     path = install_skills_mcps.AGENT_RULES_PATH
     native = cfg.OMP_AGENT_CONFIG_PATH.with_name("AGENTS.md")
     name = f"agent rules {_short(path)} loaded by OMP"
-    if not path.is_file():
-        return [Check(name, False, "missing", FIX_AGENT_RULES)]
-    if path.read_bytes() != install_skills_mcps.AGENT_RULES_SOURCE.read_bytes():
-        return [Check(name, False, "differs from the shipped rules", FIX_AGENT_RULES)]
-    text = native.read_text(encoding="utf-8") if native.is_file() else ""
-    if text and not any(f"@{ref}" in text for ref in ("~/.agents/AGENTS.md", path)):
-        return [Check(name, False, f"hidden by {_short(native)}", f"add @~/.agents/AGENTS.md to {_short(native)}")]
+    try:
+        if not path.is_file():
+            return [Check(name, False, "missing", FIX_AGENT_RULES)]
+        if path.read_bytes() != install_skills_mcps.AGENT_RULES_SOURCE.read_bytes():
+            return [Check(name, False, "differs from the shipped rules", FIX_AGENT_RULES)]
+    except OSError:
+        return [Check(name, False, "could not read the managed rules", FIX_AGENT_RULES)]
+    try:
+        if native.is_file() and not native.samefile(path):
+            text = native.read_bytes().decode("utf-8")
+            if text and not _imports_rules(text, native, path):
+                return [Check(name, False, f"hidden by {_short(native)}", f"add @~/.agents/AGENTS.md to {_short(native)}")]
+    except (OSError, UnicodeError):
+        return [Check(name, False, f"could not read {_short(native)}", f"review {_short(native)}")]
     return [Check(name, True, "current")]
 
 
-def _check_skills() -> list[Check]:
-    # Curated skills are opt-in per skill: the installed set is the selection, so none
-    # is required here. agentic-skill-drift checks the installed ones.
-    stale = [*cfg.excluded_descriptors(), *cfg.retired_descriptors(cfg.OMP_SKILL_ROOTS)]
+def _check_skills(*, claude_skills: Path | None) -> list[Check]:
+    native = (cfg.OMP_SKILL_ROOTS[0],)
+    stale = [
+        *cfg.excluded_descriptors((*native, cfg.CANONICAL_SKILL_ROOT)),
+        *cfg.retired_descriptors(native),
+    ]
     copies = cfg.omp_store_copies()
-    return [
+    checks = [
         Check(
             "no obsolete descriptors in OMP-loaded roots",
             not stale,
@@ -218,9 +263,21 @@ def _check_skills() -> list[Check]:
             "no OMP copies of store skills",
             not copies,
             ", ".join(map(str, copies)) if copies else "clean",
-            f"{FIX_CONFIGURE}; review any copy it keeps manually",
+            "check store discovery, then compare and move unwanted native copies aside (README: Refresh skills on an existing OMP host)",
         ),
     ]
+    if claude_skills is not None:
+        stale = [
+            path for path in cfg.excluded_descriptors((claude_skills,))
+            if path.name not in cfg.CLAUDE_IMPORT_ALLOWED
+        ]
+        checks.append(Check(
+            "no obsolete descriptors in opted-in Claude skills",
+            not stale,
+            ", ".join(map(str, stale)) if stale else "clean",
+            "review those descriptors or opt out of Claude skill discovery in OMP",
+        ))
+    return checks
 
 
 def _check_hermes() -> list[Check]:
@@ -292,16 +349,36 @@ def _check_hermes() -> list[Check]:
 
 
 def run_checks() -> list[Check]:
-    checks = [
-        _check_binary("omp", fix=FIX_BOOTSTRAP, mandatory=True),
-        _check_binary("codebase-memory-mcp", fix=FIX_CODEBASE_MEMORY, mandatory=True),
-    ]
-    for path in cfg.OMP_MCP_PATHS:
-        checks.extend(_check_omp_mcp(path))
-    checks.extend(_check_claude_import())
-    checks.extend(_check_agent_config())
+    omp = _check_binary("omp", fix=FIX_BOOTSTRAP, mandatory=True)
+    checks = [omp, _check_binary("codebase-memory-mcp", fix=FIX_CODEBASE_MEMORY, mandatory=True)]
+    checks.extend(_check_omp_mcp(cfg.OMP_MCP_PATHS[0]))
+    config_path = cfg.OMP_AGENT_CONFIG_PATH
+    data = cfg.load_yaml_object(config_path) if config_path.exists() else None
+    checks.extend(_check_agent_config(data))
     checks.extend(_check_agent_rules())
-    checks.extend(_check_skills())
+
+    claude_skills = None
+    if omp.ok and not cmd_version_at_least("omp", "19.3.0"):
+        # 18.x allows foreign user providers to opt in; 19.3 only loads project files.
+        settings = data or {}
+        disabled = settings.get("disabledProviders")
+        if not (isinstance(disabled, list) and "claude" in disabled):
+            enabled = settings.get("enabledProviders")
+            override = os.environ.get("CLAUDE_CONFIG_DIR", "").strip()
+            home = Path.home()
+            claude_dir = Path(override).absolute() if override else home / ".claude"
+            imports_mcp = bool(override) or (
+                isinstance(enabled, list) and any(item in enabled for item in ("claude", "*", "all"))
+            )
+            if imports_mcp:
+                checks.extend(_check_claude_import((
+                    (claude_dir if override else home) / ".claude.json",
+                    claude_dir / "mcp.json",
+                )))
+            skills = settings.get("skills")
+            if imports_mcp or (isinstance(skills, dict) and skills.get("enableClaudeUser") is True):
+                claude_skills = claude_dir / "skills"
+    checks.extend(_check_skills(claude_skills=claude_skills))
     checks.extend(_check_binary(name, fix=FIX_BOOTSTRAP, mandatory=False) for name in SECONDARY_AGENTS)
     checks.extend(_check_hermes())
     return checks

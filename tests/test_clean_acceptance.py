@@ -101,6 +101,8 @@ class CleanAcceptanceTests(unittest.TestCase):
             root = Path(temporary).resolve()
             checkout = root / "checkout"
             checkout.mkdir()
+            helper = WRAPPER.with_name("acceptance-cache.sh")
+            shutil.copyfile(helper, checkout / helper.name)
             shutil.copyfile(WRAPPER, checkout / WRAPPER.name)
             (checkout / "docker-smoke-test.sh").write_text(
                 f'exec {shlex.quote(sys.executable)} {shlex.quote(str(checkout / "probe.py"))}\n',
@@ -191,6 +193,8 @@ class CleanAcceptanceTests(unittest.TestCase):
             checkout = root / "checkout"
             checkout.mkdir()
             shutil.copyfile(WRAPPER, checkout / WRAPPER.name)
+            helper = WRAPPER.with_name("acceptance-cache.sh")
+            shutil.copyfile(helper, checkout / helper.name)
             (checkout / "docker-smoke-test.sh").write_text("exit 0\n", encoding="utf-8")
             host = root / "host"
             host.mkdir()
@@ -201,9 +205,14 @@ class CleanAcceptanceTests(unittest.TestCase):
             (unsafe / "uv").symlink_to(checkout, target_is_directory=True)
             foreign = root / "another-worktree"
             subprocess.run(["git", "init", "-q", str(foreign)], check=True, timeout=10)
+            derived = root / "derived"
+            (derived / "npm").mkdir(parents=True)
+            subprocess.run(["git", "init", "-q", str(derived / "npm" / "_cacache")],
+                           check=True, timeout=10)
+            derived_paths = sorted(derived.rglob("*"))
             for index, cache in enumerate(("relative", "/", str(host), str(checkout / "cache"),
                                             str(alias / "cache"), str(unsafe), str(foreign / "cache"),
-                                            "acceptance-home")):
+                                            str(derived), "acceptance-home")):
                 home = root / f"isolated-{index}"
                 selected = str(home / "cache") if cache == "acceptance-home" else cache
                 result = subprocess.run(
@@ -214,6 +223,9 @@ class CleanAcceptanceTests(unittest.TestCase):
                     capture_output=True, text=True, timeout=10,
                 )
                 self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertFalse((checkout / "cache").exists())
+            self.assertFalse((foreign / "cache").exists())
+            self.assertEqual(sorted(derived.rglob("*")), derived_paths)
 
 
 @unittest.skipUnless(os.name == "posix", "smoke runner needs a POSIX shell")

@@ -1,5 +1,5 @@
-tree c8662ca7f9f1cc91555186055be6d4d3bdf94c66
-commit d7039c7230e3d67ee9864ccc30eec5a448791815
-date 2026-11-29T14:39:20Z
+tree 08ef53265c13f028ef3fae2bffbb1a73ece81ca9
+commit d0974bdc9238f7e9a4d7720a07c26291eb4888dc
+date 2026-12-05T22:31:54Z
 host macOS 27.2.1 arm64
 passed pytest bun-hooks debian arch macos

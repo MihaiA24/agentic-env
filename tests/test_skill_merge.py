@@ -1,0 +1,95 @@
+from __future__ import annotations
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from agentic_env import skill_merge
+
+PINNED, LATEST = "a" * 40, "b" * 40
+BODY = "".join(f"line {n}\n" for n in range(1, 9))
+
+
+def _write(root: Path, files: dict[str, str]) -> None:
+    for relative, content in files.items():
+        (root / relative).parent.mkdir(parents=True, exist_ok=True)
+        (root / relative).write_text(content, encoding="utf-8")
+
+
+class MergeTests(unittest.TestCase):
+    """Real `git merge-file` on package trees; only the remote lookup and download are replaced."""
+
+    def _run(self, root: Path, pinned: dict[str, str], latest: dict[str, str], local: dict[str, str]) -> int:
+        _write(root / "pinned" / "skills", pinned)
+        _write(root / "latest" / "skills", latest)
+        _write(root / "vendored", local)
+        config = root / "packs.json"
+        config.write_text(json.dumps({
+            "packs": [{
+                "name": "pack", "source": "./vendored", "label": "pack",
+                "upstream": {"repo": "owner/repo", "ref": PINNED, "path": "skills"},
+                "skills": [
+                    {"name": "alpha", "renames": {"GLOSSARY-FORMAT.md": "CONTEXT-FORMAT.md"}},
+                    "local-only",
+                ],
+            }],
+        }), encoding="utf-8")
+        trees = {PINNED: root / "pinned", LATEST: root / "latest"}
+        with (
+            patch.object(skill_merge, "latest_ref", return_value=LATEST),
+            patch.object(skill_merge, "fetch_tree", side_effect=lambda repo, ref, **kw: trees[ref]),
+        ):
+            return skill_merge.main(["--skill-config", str(config), "--pack", "pack"])
+
+    def test_clean_merge_keeps_local_lines_and_takes_upstream_changes(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            code = self._run(
+                root,
+                pinned={"alpha/SKILL.md": BODY, "alpha/GLOSSARY-FORMAT.md": "term\n", "alpha/old.md": "gone\n"},
+                latest={
+                    "alpha/SKILL.md": BODY.replace("line 7", "line 7 upstream"),
+                    "alpha/GLOSSARY-FORMAT.md": "term, bolded\n",
+                    "alpha/references/new.md": "new\n",
+                },
+                local={
+                    "alpha/SKILL.md": BODY.replace("line 2", "line 2 local"),
+                    "alpha/CONTEXT-FORMAT.md": "term\n",
+                    "alpha/old.md": "gone\n",
+                    "local-only/SKILL.md": "ours\n",
+                },
+            )
+            alpha = root / "vendored" / "alpha"
+            self.assertEqual(code, 0)
+            self.assertEqual(
+                (alpha / "SKILL.md").read_text(encoding="utf-8"),
+                BODY.replace("line 2", "line 2 local").replace("line 7", "line 7 upstream"),
+            )
+            self.assertEqual((alpha / "CONTEXT-FORMAT.md").read_text(encoding="utf-8"), "term, bolded\n")
+            self.assertFalse((alpha / "GLOSSARY-FORMAT.md").exists())
+            self.assertEqual((alpha / "references" / "new.md").read_text(encoding="utf-8"), "new\n")
+            self.assertFalse((alpha / "old.md").exists())
+            self.assertEqual((root / "vendored" / "local-only" / "SKILL.md").read_text(encoding="utf-8"), "ours\n")
+
+    def test_clashes_leave_markers_and_fail(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            code = self._run(
+                root,
+                pinned={"alpha/SKILL.md": BODY, "alpha/kept.md": "base\n"},
+                latest={"alpha/SKILL.md": BODY.replace("line 4", "line 4 upstream")},
+                local={"alpha/SKILL.md": BODY.replace("line 4", "line 4 local"), "alpha/kept.md": "adapted\n"},
+            )
+            alpha = root / "vendored" / "alpha"
+            self.assertEqual(code, 1)
+            merged = (alpha / "SKILL.md").read_text(encoding="utf-8")
+            for marker in ("<<<<<<< local", "line 4 local", "||||||| owner/repo@", "line 4 upstream", ">>>>>>> owner/repo@"):
+                self.assertIn(marker, merged)
+            # Deleted upstream but adapted here: kept for a human to decide.
+            self.assertEqual((alpha / "kept.md").read_text(encoding="utf-8"), "adapted\n")
+
+
+if __name__ == "__main__":
+    unittest.main()

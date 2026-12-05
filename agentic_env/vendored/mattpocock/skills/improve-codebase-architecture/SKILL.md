@@ -65,9 +65,9 @@ Do NOT propose interfaces yet. After the file is written, ask the user: "Which o
 
 ### 3. Grilling loop
 
-Once the user picks a candidate, load the `grilling` skill (OMP: `read skill://grilling`; Hermes: `skill_view grilling`) and walk the decision tree with them: constraints, dependencies, the shape of the deepened module, what sits behind the seam, what tests survive. The output is an agreed design, not an applied refactor: implementing it is the user's next call, made explicitly.
+Once the user picks a candidate, load both the `grilling` and `domain-modeling` skills (OMP: `read skill://grilling` and `read skill://domain-modeling`; Hermes: `skill_view` for each) and walk the decision tree with them: constraints, dependencies, the shape of the deepened module, what sits behind the seam, what tests survive. The output is an agreed design, not an applied refactor: implementing it is the user's next call, made explicitly.
 
-Documentation side effects happen inline as decisions crystallize; load the `domain-modeling` skill (OMP: `read skill://domain-modeling`; Hermes: `skill_view domain-modeling`) to keep the domain model current as you go:
+Documentation side effects happen inline as decisions crystallize:
 
 - **Naming a deepened module after a concept not in `CONTEXT.md`?** Add the term to `CONTEXT.md`. Create the file lazily if it doesn't exist.
 - **Sharpening a fuzzy term during the conversation?** Update `CONTEXT.md` right there.

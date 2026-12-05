@@ -46,7 +46,21 @@ class InstallSkillsMcpsTests(unittest.TestCase):
             ],
         }
 
-        for payload in (invalid_profiles, invalid_duplicates):
+        # Upstream paths and local rename targets must stay inside their roots: the merge
+        # command writes renamed files into the vendored package.
+        escaping_paths = [
+            {"name": "tdd", "derived_from": [{"repo": "o/r", "ref": "x", "paths": ["../outside"]}]},
+            {"name": "tdd", "derived_from": [{"repo": "o/r", "ref": "x", "paths": []}]},
+            {"name": "tdd", "derived_from": [{"repo": "o/r", "ref": "x", "paths": [" /etc"]}]},
+            {"name": "tdd", "renames": {"GLOSSARY.md": "../../CONTEXT.md"}},
+            {"name": "tdd", "renames": {"GLOSSARY.md": "/tmp/CONTEXT.md"}},
+        ]
+        invalid_skills = [
+            {"packs": [{"name": "mattpocock", "source": "./skills", "skills": [skill]}]}
+            for skill in escaping_paths
+        ]
+
+        for payload in (invalid_profiles, invalid_duplicates, *invalid_skills):
             with tempfile.TemporaryDirectory() as temp_dir:
                 path = Path(temp_dir) / "skill-packs.json"
                 path.write_text(json.dumps(payload), encoding="utf-8")

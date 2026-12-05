@@ -70,8 +70,12 @@ Out of scope: <scope>
 Checks: <results>
 
 Find bugs, broken callers and mismatch with the intent. Skip style unless it
-hides a bug. Hold to the smallest change: flag code, tests or guards the
-intent does not need. Other paths, rare cases, small perf, extra compat: nit.
+hides a bug. Hold to the smallest change: flag code, guards, or low-value or
+redundant tests the intent does not need, and name the fix (delete, trim or
+fold). Do not ask for permanent tests on rare cases, UI polish or nits, nor
+lower a score for a missing test on a narrow fix that Checks prove; ask for a
+test only when you name the realistic future regression and why existing
+checks miss it. Other paths, rare cases, small perf, extra compat: nit.
 blocker = the intended case is wrong. should = a real bug callers will hit,
 inside the intent. nit = the rest.
 If a file you need was not supplied, name it instead of guessing.
@@ -105,17 +109,17 @@ It writes one `reviewer-N.review.md` per reviewer, and `reviewers.json` with eac
 
 ## 5. Answer findings
 
-Check each finding against the code yourself and set its severity yourself. A caller that cannot pass the bad input, another path, a rare case or a preference is a nit, whatever label it arrived with.
+Check each finding against the code yourself and set its severity yourself. A caller that cannot pass the bad input, another path, a rare case, a preference, or a bare "add a test" that does not clear the repo's testing bar is a nit, whatever label it arrived with.
 
-- **Agree**: the smallest fix. Prefer deleting or narrowing over a new helper, option, lock or cache. Add one test that fails without the fix when the intent needs it.
+- **Agree**: the smallest fix. Prefer deleting or narrowing over a new helper, option, lock or cache. Prove the fix with a repro, a throwaway test or a runtime check. Commit a permanent test only when it clears the repo's testing bar, and delete throwaway repro tests after verifying. Never add a test to satisfy a nit.
 - **Disagree**: say why with evidence (`file:line`, a test, output).
 - **Out of scope or nit**: decline in one line and list it as a follow-up.
 
-Keep a ledger across rounds: id, reviewer, severity, outcome (`fixed`, `disagree`, `declined`) and evidence. Re-run the checks and `git diff --shortstat <base>`. If review grew the diff, cut before the next round. Agree because the finding is right, never to end the loop.
+Keep a ledger across rounds: id, reviewer, severity, outcome (`fixed`, `disagree`, `declined`) and evidence. Re-run the checks and `git diff --shortstat <base>`. If review grew the diff, cut before the next round. Agree because the finding is right, never to end the loop, and never add tests or extract helpers only to raise a score once the real bugs are fixed.
 
 ## 6. Next round or stop
 
-Start another round while budget remains and the gate is unmet: a blocker or should is open, behaviour changed since the last verdict, or a score is under the number. Declined nits and comment-, doc- or format-only fixes need no new round.
+Start another round while budget remains and the gate is unmet: a blocker or should is open, behaviour changed since the last verdict, or a score is under the number. Declined nits, comment-, doc- or format-only fixes, and deleting or trimming low-value tests need no new round.
 
 Stop on the first of:
 

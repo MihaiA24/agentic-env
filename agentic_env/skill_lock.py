@@ -10,11 +10,12 @@ import hashlib
 import json
 import os
 import stat
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
-from .common import write_atomic_text
+from .common import exclusive_file_lock, write_atomic_text
 
 # `~/.agents/skills` is the canonical store; Claude and Hermes link into it.
 CANONICAL_SKILL_ROOT = Path.home().resolve() / ".agents" / "skills"
@@ -49,6 +50,20 @@ def lock_path() -> Path:
     if state:
         return Path(state) / "skills" / ".skill-lock.json"
     return Path.home() / ".agents" / ".skill-lock.json"
+
+
+@contextmanager
+def managed_writes() -> Iterator[None]:
+    """Serialize agentic-env writers, not independently run native skills commands."""
+    # Distinct XDG states may share a store; distinct stores may share a lock.
+    paths = {
+        target.with_name(f".agentic-env-lock-{target.name}")
+        for target in (CANONICAL_SKILL_ROOT.resolve(), lock_path().resolve())
+    }
+    with ExitStack() as locks:
+        for path in sorted(paths):
+            locks.enter_context(exclusive_file_lock(path))
+        yield
 
 
 class InvalidLock(ValueError):

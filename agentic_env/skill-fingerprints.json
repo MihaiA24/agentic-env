@@ -21,7 +21,7 @@
         "to-spec": "d0fc2e91f98fc86a70fe4d5ceba79a85268d877cae7b3853a838fb1055e32dc6",
         "to-tickets": "57b6dea962ccd6869f838aa9d4b030903d738ed6ff25d98394e9c76d6bebcd16",
         "wait-what": "d8c5157780c8b4933f887639779f807c51f18e0564bf6236e1a4cb2c793bd73c",
-        "wayfinder": "25b6beea1fb08f1c6063591c3175e4cc03263ba7ff9501cb0e492fe527ee5e3b",
+        "wayfinder": "81382939ffca7b1f5eecf903f487deb77d7c486b5382b58c35d6cfc1f437bb36",
         "wizard": "5c8b56fd2d209eaec0968cda1b282b87fddb9540ce76d201593e5738bef23095",
         "writing-for-agents": "def99e7ed25f49e2e3390cb4b6c98f15ceb61d910d1f2b7c6d40cd69d577b335"
       }
@@ -39,13 +39,13 @@
       "upstream": "cursor/plugins@7a583913eb1b8d1a0ee76753d1a2cf072e7b54f9",
       "skills": {
         "benchmark-checklist": "d503ad5dc9cc45742428595d36cabd187e93bee9169a9b1c5b166fcdd9c6f7b0",
-        "blast-radius": "a0add4213bb98378d4a5c04e4bdbfc8e539003e16fc2f8d24e36d18504aa84e2",
+        "blast-radius": "19c0d80e1c0d4424969a44f71a0330cb7a6ddd2e69e53fec16c6a8f5d8276cd4",
         "correct": "4416a04be13ac307635a61e61753cc8ce337a765583a2def661176c293aa1aea",
-        "create-verification-skill": "e897fa7b74655858df8bf4e55b3615657a5c5606b38f19c6cb8671fc8910ef29",
+        "create-verification-skill": "a7bf9d6a3c7bddf9a56f31cc9e876a9a926971070d8e4e51e94b4b493ed49384",
         "how": "1e9f7bbbc6cbe4f16fb44fce8f70c4d14aa2e52429fec0f3938cbf2d3314d264",
         "maintain-verification-skill": "96268de87cd6d8e932d796dbeec5f31267c4f7289272b75a121ce8d18aa11037",
         "recall": "86e9ac4c0fd330b59f83c91bfb7547c29c8228c750b421d594f5a29ab8342c7f",
-        "review-loop": "599544ddf48206242d5e0188e50dd1e73a77c7b3a90e491b7f7f0b1f9e5b5b9a",
+        "review-loop": "172729cec2facef1e1fe4ee40cb374d17b2eb4d671e381abb0b49032bce59c85",
         "sharpen": "4eb226ea5a4a7d2dc16cf04e78d0e94df90a916a651cdc264c779d72036d966f",
         "show-me-your-work": "99a96d83e7b7af062c9f6b6cb264d314152a35e98711f9ee7dba98ddae0e6295",
         "teach": "b093a24704a48aca97943632c3d556f745bbd0c55cfd4ccde240508ee6e73f0b",

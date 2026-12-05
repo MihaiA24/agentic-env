@@ -1,12 +1,12 @@
 ---
 name: review-loop
-description: "Manual only: review a change in rounds with one or more other models until a gate passes. Run when the user asks for /review-loop, a \"review loop\", review \"until N/10\" or \"max N rounds\", a \"council\" or \"panel\" of models, a second-model review, or a re-review after fixes. Fixes land in the working tree only."
+description: "Manual only: review a change in rounds with one or more models until a gate passes. Use for /review-loop, a review council, panel, or second-model review. Supports findings-only review; authorized fixes stay in the working tree."
 disable-model-invocation: true
 ---
 
 # Review loop
 
-Other models review a frozen snapshot of the change. You check their findings, make the smallest fix, and send the result back until the gate passes or the budget ends. Reviewers are tool-less OMP processes: each reads one prompt file and reports.
+Other models review a frozen snapshot of the change. Check their findings yourself. In a fix loop, make the smallest in-scope fix and send it back until the gate passes or the budget ends. Reviewers are tool-less OMP processes: each reads one prompt file and reports.
 
 Manual only. If this skill loaded without the user asking for it, say so and stop before spending reviewers. A user-invoked recipe that names `review-loop` is a real invocation.
 
@@ -17,6 +17,8 @@ Requires the `omp` CLI on `PATH`, whichever harness drives, and the `code-review
 ## 1. Gate
 
 Read the gate from the request. The user's numbers win.
+
+If the request or calling recipe says findings only, report only or no edits, keep the candidate unchanged. Run one review round, validate the findings and report them without applying fixes.
 
 | The request says | Mode | Gate |
 | --- | --- | --- |
@@ -34,7 +36,7 @@ Run `git status --short`. The change under review is the paths this task touched
 
 Base: with a PR or MR, `gh pr view --json baseRefName` or `glab mr view`, then `git merge-base HEAD origin/<base>`. Without one, the merge-base with the default branch, or the ref the user names.
 
-Run the covering checks and fix what they show broken before sending anything. Then write the brief and show it to the user:
+Run the covering checks in read-only mode before sending anything. Skip checks that would edit the candidate and name them. Record failures in the brief; preflight never fixes them. Then show the brief to the user:
 
 - **Intent**: what the change is for, in one or two sentences.
 - **Out of scope**: what reviewers leave alone (platforms, paths, follow-ups).
@@ -107,6 +109,8 @@ It writes one `reviewer-N.review.md` per reviewer, and `reviewers.json` with eac
 
 Check each finding against the code yourself and set its severity yourself. A caller that cannot pass the bad input, another path, a rare case or a preference is a nit, whatever label it arrived with.
 
+Findings-only runs stop at a validated ledger. Report in-scope findings as open, with the suggested fix and its evidence. The fix steps below apply only to a fix loop.
+
 - **Agree**: the smallest fix. Prefer deleting or narrowing over a new helper, option, lock or cache. Add one test that fails without the fix when the intent needs it.
 - **Disagree**: say why with evidence (`file:line`, a test, output).
 - **Out of scope or nit**: decline in one line and list it as a follow-up.
@@ -125,7 +129,7 @@ Stop on the first of:
 
 ## Effects
 
-Fixes go to the working tree. Commit per round, push, or edit a PR description only when the request names that step.
+In a fix loop, fixes go to the working tree after findings. In findings-only mode, checks, scope discovery and the review itself leave the candidate unchanged. Write prompts and reports outside the checkout. Commit per round, push, or edit a PR description only when the request names that step.
 
 ## Report
 

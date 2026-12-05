@@ -183,7 +183,8 @@ def latest_ref(upstream: SkillUpstream) -> str | None:
 def fetch_tree(repo: str, ref: str, *, offline: bool) -> Path | None:
     """Extracted source tree for `repo` at `ref`, cached under `CACHE_ROOT`."""
     target = CACHE_ROOT / f"{repo.replace('/', '+')}@{ref}"
-    if (target / ".agentic-complete").is_file():
+    complete = target / ".agentic-complete"
+    if complete.is_file():
         return target
     if offline:
         return None
@@ -195,22 +196,39 @@ def fetch_tree(repo: str, ref: str, *, offline: bool) -> Path | None:
         warn(f"{repo}@{ref}: download failed ({exc})")
         return None
 
-    staging = Path(tempfile.mkdtemp(prefix="agentic-skill-src-"))
     try:
-        with tarfile.open(fileobj=io.BytesIO(payload), mode="r:gz") as archive:
-            archive.extractall(staging, filter="data")
-        roots = [path for path in staging.iterdir() if path.is_dir()]
-        extracted = roots[0] if len(roots) == 1 else staging
-        (extracted / ".agentic-complete").write_text(f"{repo}@{ref}\n", encoding="utf-8")
         target.parent.mkdir(parents=True, exist_ok=True)
-        if target.exists():
-            shutil.rmtree(target)
-        shutil.move(str(extracted), str(target))
+        with tempfile.TemporaryDirectory(prefix=".agentic-skill-src-", dir=target.parent) as scratch:
+            staging = Path(scratch)
+            with tarfile.open(fileobj=io.BytesIO(payload), mode="r:gz") as archive:
+                archive.extractall(staging, filter="data")
+            roots = [path for path in staging.iterdir() if path.is_dir()]
+            extracted = roots[0] if len(roots) == 1 else staging
+            (extracted / complete.name).write_text(f"{repo}@{ref}\n", encoding="utf-8")
+            try:
+                # An existing complete tree is nonempty, so rename cannot replace it.
+                extracted.rename(target)
+            except OSError:
+                if complete.is_file():
+                    return target
+                # An interrupted writer left a partial tree: one writer at a time moves it aside.
+                # shortcut: Windows has no fcntl, so racing writers there are unserialized; add a lock if that matters.
+                lock = target.with_name(f".{target.name}.lock")
+                with common.exclusive_file_lock(lock) if os.name != "nt" else contextlib.nullcontext():
+                    if complete.is_file():
+                        return target
+                    stale = Path(tempfile.mkdtemp(prefix=".agentic-skill-stale-", dir=target.parent))
+                    try:
+                        target.rename(stale / target.name)
+                        extracted.rename(target)
+                    except OSError:
+                        if not complete.is_file():
+                            raise
+                    finally:
+                        shutil.rmtree(stale, ignore_errors=True)
     except Exception as exc:
         warn(f"{repo}@{ref}: extraction failed ({exc})")
         return None
-    finally:
-        shutil.rmtree(staging, ignore_errors=True)
     return target
 
 

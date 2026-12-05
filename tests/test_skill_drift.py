@@ -7,6 +7,7 @@ import os
 import re
 import shlex
 import subprocess
+import tarfile
 import tempfile
 import unittest
 from pathlib import Path
@@ -118,6 +119,16 @@ class LocateSkillTests(unittest.TestCase):
             self.assertIsNone(skill_drift.locate_skill(root, "absent"))
 
 
+def _archive(body: bytes) -> bytes:
+    """A codeload tarball holding one `alpha` skill."""
+    payload = io.BytesIO()
+    with tarfile.open(fileobj=payload, mode="w:gz") as tar:
+        info = tarfile.TarInfo("repo-v1/alpha/SKILL.md")
+        info.size = len(body)
+        tar.addfile(info, io.BytesIO(body))
+    return payload.getvalue()
+
+
 class UpstreamResolutionTests(unittest.TestCase):
 
     def test_remote_tag_compares_against_latest_release(self) -> None:
@@ -174,6 +185,58 @@ class UpstreamResolutionTests(unittest.TestCase):
                 repo.rename(root / "unavailable.git")
                 self.assertIsNone(skill_drift.latest_ref(upstream))
                 fetch.assert_not_called()
+
+    def test_late_cold_fetch_does_not_replace_the_tree_another_reader_uses(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            cache = root / "cache"
+            manifest = _manifest(root / "packs.json", "owner/repo#v1")
+            upstream = manifest.packs["pack"].upstream
+
+            def resolve(offline: bool) -> Path | None:
+                source = skill_drift.source_root(manifest, "pack", upstream, offline=offline)
+                return skill_drift.locate_skill(source, "alpha")
+
+            def late_download(*_):
+                self.assertIsNone(resolve(offline=True))
+                # Both writers miss, but the overlapping writer finishes first.
+                with patch.object(skill_drift, "fetch_url", return_value=_archive(b"winner\n")):
+                    winner = resolve(offline=False)
+                assert winner is not None
+                self.assertEqual((winner / "SKILL.md").read_bytes(), b"winner\n")
+                return _archive(b"late download\n")
+
+            with (
+                patch.object(skill_drift, "CACHE_ROOT", cache),
+                patch.object(skill_drift, "fetch_url", side_effect=late_download) as download,
+            ):
+                package = resolve(offline=False)
+                assert package is not None
+                self.assertEqual((package / "SKILL.md").read_bytes(), b"winner\n")
+                self.assertEqual(resolve(offline=True), package)
+                self.assertEqual(list(cache.iterdir()), [package.parent])
+                download.assert_called_once()
+
+    def test_cold_fetch_replaces_a_partial_tree_an_interrupted_writer_left(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            cache = root / "cache"
+            partial = cache / "owner+repo@v1" / "alpha"
+            partial.mkdir(parents=True)
+            (partial / "SKILL.md").write_bytes(b"trunc")
+            manifest = _manifest(root / "packs.json", "owner/repo#v1")
+            upstream = manifest.packs["pack"].upstream
+            with (
+                patch.object(skill_drift, "CACHE_ROOT", cache),
+                patch.object(skill_drift, "fetch_url", return_value=_archive(b"fresh\n")),
+            ):
+                source = skill_drift.source_root(manifest, "pack", upstream, offline=False)
+                package = skill_drift.locate_skill(source, "alpha")
+            assert package is not None
+            self.assertEqual((package / "SKILL.md").read_bytes(), b"fresh\n")
+            self.assertTrue((cache / "owner+repo@v1" / ".agentic-complete").is_file())
+            # No stale tree leaks; the recovery lock is kept like every sidecar lock.
+            self.assertEqual(sorted(path.name for path in cache.iterdir()), [".owner+repo@v1.lock", "owner+repo@v1"])
 
 
 class InspectPackTests(unittest.TestCase):

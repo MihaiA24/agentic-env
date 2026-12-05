@@ -8,14 +8,16 @@ import json
 import os
 import re
 import shutil
-import tarfile
+import stat
 import subprocess
 import sys
 import tempfile
+import tarfile
 import urllib.request
 from pathlib import Path
 from pathlib import PurePosixPath
 from typing import Iterable
+from typing import Iterator
 from typing import NamedTuple
 from typing import Sequence
 
@@ -164,6 +166,29 @@ def fetch_url(url: str, timeout_sec: int) -> bytes:
     request = urllib.request.Request(url, headers={"User-Agent": "agentic-env/1.0"})
     with urllib.request.urlopen(request, timeout=timeout_sec) as response:
         return response.read()
+
+
+@contextlib.contextmanager
+def exclusive_file_lock(path: Path) -> Iterator[None]:
+    """Lock a stable sidecar inode; only cooperating POSIX writers participate."""
+    try:
+        import fcntl
+    except ImportError as exc:
+        raise OSError("Managed installation requires POSIX file locking") from exc
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise OSError(f"{path}: lock is not a regular file")
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            info(f"Waiting for another agentic-env run to release {path}...")
+            fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
 
 
 @contextlib.contextmanager
@@ -350,8 +375,8 @@ def load_json_object(path: Path) -> dict[str, object] | None:
         return {}
     try:
         value = json.loads(path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError:
-        warn(f"{path}: invalid JSON; skipped")
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        warn(f"{path}: unreadable JSON ({exc}); skipped")
         return None
     if not isinstance(value, dict):
         warn(f"{path}: root JSON value is not an object; skipped")

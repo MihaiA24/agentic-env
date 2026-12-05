@@ -496,6 +496,21 @@ class InstallSkillsMcpsTests(unittest.TestCase):
                 self.assertEqual(backup.read_bytes(), "my own rules \u00e9\n".encode("latin-1"))
                 self.assertEqual(backup.stat().st_ino, first_backup)
 
+    def test_agent_rules_retry_after_a_failed_write_keeps_its_own_backup(self) -> None:
+        source = install_skills_mcps.AGENT_RULES_SOURCE.read_text(encoding="utf-8")
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp) / "AGENTS.md"
+            backup = target.with_name("AGENTS.md.agentic-env.bak")
+            target.write_bytes(b"Personal rules\n")
+            with patch.object(install_skills_mcps, "AGENT_RULES_PATH", target):
+                with patch.object(install_skills_mcps, "write_atomic_text", return_value=False):
+                    self.assertFalse(install_skills_mcps._install_agent_rules())
+                first_backup = backup.stat().st_ino
+                self.assertTrue(install_skills_mcps._install_agent_rules())
+            self.assertEqual(target.read_text(encoding="utf-8"), source)
+            self.assertEqual(backup.read_bytes(), b"Personal rules\n")
+            self.assertEqual(backup.stat().st_ino, first_backup)
+
     def test_rules_installers_lock_symlink_target_through_backup_and_write(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             target = Path(temp).resolve() / "rules.md"
@@ -957,7 +972,7 @@ class ConvergeTests(unittest.TestCase):
         )
         self.assertEqual(path.read_bytes(), invalid)
 
-    def test_untracked_selected_destinations_block_all_native_writes(self) -> None:
+    def test_untracked_selected_destinations_skip_only_those_skills(self) -> None:
         canonical = _skill_fixture(self.store / "tdd")
         agent_root = self.root / "claude" / "skills"
         agent_root.mkdir(parents=True)
@@ -966,21 +981,63 @@ class ConvergeTests(unittest.TestCase):
         untracked.symlink_to(missing)
         with (
             patch.object(install_skills_mcps, "_update_skills_cli") as update,
-            patch.object(install_skills_mcps, "_install_skill_package") as install,
+            patch.object(install_skills_mcps, "_install_skill_package", return_value=True) as install,
             patch.object(install_skills_mcps, "warn") as warn,
         ):
             self.assertEqual(self.converge(prompt=False), (1, {}))
             self.assertFalse(install_skills_mcps._install_skills(
                 self.manifest, {"remote": ["caveman"], "local": ["tdd", "grilling"]}, ("claude",),
             ))
-        update.assert_not_called()
-        install.assert_not_called()
+        update.assert_called_once()
+        install.assert_called_once_with(self.manifest.source("remote"), ["caveman"], ("claude",))
         diagnostics = " ".join(call.args[0] for call in warn.call_args_list)
         self.assertIn(str(canonical), diagnostics)
         self.assertIn(str(untracked), diagnostics)
         self.assertIn(b"Body", (canonical / "SKILL.md").read_bytes())
         self.assertEqual(untracked.readlink(), missing)
         self.assertFalse(skill_lock.lock_path().exists())
+
+    def test_lock_record_alone_does_not_own_a_store_package(self) -> None:
+        # A Claude-only install records the skill without writing the store.
+        self.write_lock({"tdd": {"source": self.manifest.source("local")}})
+        personal = _skill_fixture(self.store / "tdd")
+        (personal / "SKILL.md").write_bytes(b"Personal store package\n")
+        claude = self.root / "claude" / "skills"
+        claude.mkdir(parents=True)
+        # An unrelated link loop must not abort the scan (Path.resolve raises on 3.12).
+        (claude / "a").symlink_to(claude / "b")
+        (claude / "b").symlink_to(claude / "a")
+        with (
+            patch.object(install_skills_mcps, "_install_skill_package", return_value=True) as install,
+            patch.object(install_skills_mcps, "warn") as warn,
+        ):
+            self.assertEqual(install_skills_mcps._converge(self.manifest, self.plan(), prompt=False), 1)
+            install.assert_not_called()
+            self.assertIn(str(personal), " ".join(call.args[0] for call in warn.call_args_list))
+            self.assertEqual((personal / "SKILL.md").read_bytes(), b"Personal store package\n")
+
+            # An agent link into the store shows the native CLI installed it.
+            (claude / "tdd").symlink_to(personal, target_is_directory=True)
+            self.assertEqual(install_skills_mcps._converge(self.manifest, self.plan(), prompt=False), 0)
+            install.assert_called_once_with(self.manifest.source("local"), ["tdd"], ("claude",))
+
+    def test_offer_keeps_a_skill_one_target_can_still_take(self) -> None:
+        self.write_lock({"tdd": {"source": self.manifest.source("local")}})
+        _skill_fixture(self.root / "hermes" / "skills" / "grilling")
+        _skill_fixture(self.store / "caveman")  # The store serves every target.
+        plan = dataclasses.replace(self.plan(), destination=("hermes", "claude"))
+        with (
+            patch.object(install_skills_mcps, "choose", return_value=["local/grilling"]) as choose,
+            patch.object(install_skills_mcps, "_install_skill_package", return_value=True) as install,
+        ):
+            self.assertEqual(install_skills_mcps._converge(self.manifest, plan, prompt=True), 0)
+        rows = [row.value for row in choose.call_args.args[1] if not isinstance(row, str)]
+        self.assertEqual(rows, ["local/grilling"])
+        source = self.manifest.source("local")
+        self.assertEqual(install.call_args_list, [
+            call(source, ["tdd"], ("hermes", "claude")),
+            call(source, ["grilling"], ("claude",)),
+        ])
 
     def test_bundled_category_conflict_excludes_only_that_skill_and_target(self) -> None:
         category = self.root / "hermes" / "skills" / "tdd"

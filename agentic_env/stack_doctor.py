@@ -193,8 +193,13 @@ def _check_agent_config(data: dict[str, object] | None) -> list[Check]:
     return checks
 
 
-def _imports_rules(text: str, native: Path, managed: Path) -> bool:
-    """Follow OMP's direct @path grammar; code spans and fences are literal."""
+def _imports_rules(text: str, native: Path, managed: Path, *, escaped_spaces: bool) -> bool:
+    """Follow OMP's direct @path grammar; code spans and fences are literal. OMP 19.3
+    added `\\ ` for a space in a path; 18.x ends the path at any whitespace."""
+    token_pattern = (
+        r"(?:^|[ \t])@([./~A-Za-z0-9_-](?:\\ |[^\s])*)" if escaped_spaces
+        else r"(?:^|[ \t])@([./~A-Za-z0-9_-][^\s]*)"
+    )
     fence = ""
     for line in text.split("\n"):
         marker = re.match(r"[ \t]*(`{3,}|~{3,})", line)
@@ -207,10 +212,12 @@ def _imports_rules(text: str, native: Path, managed: Path) -> bool:
             continue
         if fence:
             continue
-        for token in re.finditer(r"(?:^|[ \t])@([./~A-Za-z0-9_-](?:\\ |[^\s])*)", line):
+        for token in re.finditer(token_pattern, line):
             if len(re.findall(r"`+", line[:token.start(1)])) % 2:
                 continue
-            ref = token[1].rstrip(""".,;:!?)]}"'""").replace(r"\ ", " ")
+            ref = token[1].rstrip(""".,;:!?)]}"'""")
+            if escaped_spaces:
+                ref = ref.replace(r"\ ", " ")
             if not ref or "\0" in ref:
                 continue
             target = Path.home() / ref[2:] if ref.startswith("~/") else native.parent / ref
@@ -222,7 +229,7 @@ def _imports_rules(text: str, native: Path, managed: Path) -> bool:
     return False
 
 
-def _check_agent_rules() -> list[Check]:
+def _check_agent_rules(*, escaped_spaces: bool) -> list[Check]:
     # Bootstrap installs the managed rules on every host. OMP keeps one user context file,
     # and a non-empty ~/.omp/agent/AGENTS.md outranks ~/.agents/AGENTS.md unless it imports it.
     path = install_skills_mcps.AGENT_RULES_PATH
@@ -238,7 +245,7 @@ def _check_agent_rules() -> list[Check]:
     try:
         if native.is_file() and not native.samefile(path):
             text = native.read_bytes().decode("utf-8")
-            if text and not _imports_rules(text, native, path):
+            if text and not _imports_rules(text, native, path, escaped_spaces=escaped_spaces):
                 return [Check(name, False, f"hidden by {_short(native)}", f"add @~/.agents/AGENTS.md to {_short(native)}")]
     except (OSError, UnicodeError):
         return [Check(name, False, f"could not read {_short(native)}", f"review {_short(native)}")]
@@ -348,28 +355,45 @@ def _check_hermes() -> list[Check]:
     return checks
 
 
+def _providers(value: object, *, scoped: bool) -> list[str]:
+    """OMP 18.x provider names. With `scoped`, a path-scoped entry
+    (`{path|paths|pathPrefix|pathPrefixes, values|items|providers}`) counts in every
+    directory: the doctor checks the host, and some session runs inside that path."""
+    def strings(item: object) -> list[str]:
+        if isinstance(item, str):
+            return [item]
+        return [entry for entry in item if isinstance(entry, str)] if isinstance(item, list) else []
+
+    names: list[str] = []
+    for entry in value if isinstance(value, list) else []:
+        if isinstance(entry, str):
+            names.append(entry)
+        elif scoped and isinstance(entry, dict):
+            names.extend(item for key in ("values", "items", "providers") for item in strings(entry.get(key)))
+    return names
+
+
 def run_checks() -> list[Check]:
     omp = _check_binary("omp", fix=FIX_BOOTSTRAP, mandatory=True)
+    # 18.x allows foreign user providers to opt in; 19.3 only loads project files.
+    legacy = omp.ok and not cmd_version_at_least("omp", "19.3.0")
     checks = [omp, _check_binary("codebase-memory-mcp", fix=FIX_CODEBASE_MEMORY, mandatory=True)]
     checks.extend(_check_omp_mcp(cfg.OMP_MCP_PATHS[0]))
     config_path = cfg.OMP_AGENT_CONFIG_PATH
     data = cfg.load_yaml_object(config_path) if config_path.exists() else None
     checks.extend(_check_agent_config(data))
-    checks.extend(_check_agent_rules())
+    checks.extend(_check_agent_rules(escaped_spaces=not legacy))
 
     claude_skills = None
-    if omp.ok and not cmd_version_at_least("omp", "19.3.0"):
-        # 18.x allows foreign user providers to opt in; 19.3 only loads project files.
+    if legacy:
         settings = data or {}
-        disabled = settings.get("disabledProviders")
-        if not (isinstance(disabled, list) and "claude" in disabled):
-            enabled = settings.get("enabledProviders")
+        # A scoped disable leaves other directories importing, so only a plain one counts.
+        if "claude" not in _providers(settings.get("disabledProviders"), scoped=False):
+            enabled = _providers(settings.get("enabledProviders"), scoped=True)
             override = os.environ.get("CLAUDE_CONFIG_DIR", "").strip()
             home = Path.home()
             claude_dir = Path(override).absolute() if override else home / ".claude"
-            imports_mcp = bool(override) or (
-                isinstance(enabled, list) and any(item in enabled for item in ("claude", "*", "all"))
-            )
+            imports_mcp = bool(override) or any(item in enabled for item in ("claude", "*", "all"))
             if imports_mcp:
                 checks.extend(_check_claude_import((
                     (claude_dir if override else home) / ".claude.json",

@@ -196,22 +196,26 @@ class StackDoctorTests(unittest.TestCase):
 
     def test_agent_rules_must_be_current_and_reach_omp(self) -> None:
         source = install_skills_mcps.AGENT_RULES_SOURCE.read_text(encoding="utf-8")
-        for case, rules, native, want in (
-            ("missing", None, "", "missing"),
-            ("stale", "# old rules\n", "", "differs from the shipped rules"),
-            ("hidden", source, "# mine\n", "hidden by"),
-            ("wrong suffix", source, "@~/.agents/AGENTS.md.old\n", "hidden by"),
-            ("email boundary", source, "mail@~/.agents/AGENTS.md\n", "hidden by"),
-            ("invalid path", source, "@~/.agents/AGENTS.md\0\n", "hidden by"),
-            ("fenced", source, "```text\n@~/.agents/AGENTS.md\n```\n", "hidden by"),
-            ("inline code", source, "Use `cat @~/.agents/AGENTS.md`.\n", "hidden by"),
-            ("imported", source, "# mine\nSee @~/.agents/AGENTS.md.\n", None),
-            ("relative", source, "See @../.agents/AGENTS.md.\n", None),
-            ("linked", source, "link", None),
-            ("unreadable", source, b"\xff", "could not read"),
+        for case, rules, native, want, legacy in (
+            ("missing", None, "", "missing", False),
+            ("stale", "# old rules\n", "", "differs from the shipped rules", False),
+            ("hidden", source, "# mine\n", "hidden by", False),
+            ("wrong suffix", source, "@~/.agents/AGENTS.md.old\n", "hidden by", False),
+            ("email boundary", source, "mail@~/.agents/AGENTS.md\n", "hidden by", False),
+            ("invalid path", source, "@~/.agents/AGENTS.md\0\n", "hidden by", False),
+            ("fenced", source, "```text\n@~/.agents/AGENTS.md\n```\n", "hidden by", False),
+            ("inline code", source, "Use `cat @~/.agents/AGENTS.md`.\n", "hidden by", False),
+            ("imported", source, "# mine\nSee @~/.agents/AGENTS.md.\n", None, False),
+            ("relative", source, "See @../.agents/AGENTS.md.\n", None, False),
+            ("linked", source, "link", None, False),
+            ("unreadable", source, b"\xff", "could not read", False),
+            ("escaped space", source, "See @~/my\\ rules.md\n", None, False),
+            # OMP before 19.3 ends the path at the backslash.
+            ("escaped space on 18.x", source, "See @~/my\\ rules.md\n", "hidden by", True),
         ):
             with self.subTest(case), tempfile.TemporaryDirectory() as temp_dir:
                 host = _Host(Path(temp_dir))
+                (host.root / "my rules.md").symlink_to(host.agent_rules)
                 if rules is None:
                     host.agent_rules.unlink()
                 else:
@@ -221,7 +225,7 @@ class StackDoctorTests(unittest.TestCase):
                     native_path.symlink_to(host.agent_rules)
                 elif native:
                     native_path.write_bytes(native.encode() if isinstance(native, str) else native)
-                code, output = _run(host)
+                code, output = _run(host, legacy_omp=legacy)
                 self.assertEqual(code, 1 if want else 0)
                 if want:
                     self.assertIn(want, " ".join(output.split()))
@@ -259,6 +263,36 @@ class StackDoctorTests(unittest.TestCase):
             with host.agent_config.open("a", encoding="utf-8") as config:
                 config.write("disabledProviders: [claude]\n")
             self.assertEqual(_run(host, legacy_omp=True)[0], 0)
+
+    def test_legacy_path_scoped_providers_are_judged_for_every_directory(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            host = _Host(Path(temp_dir).resolve())
+            host.claude_json.write_text('{"mcpServers":{"lean-ctx":{}}}', encoding="utf-8")
+            base = host.agent_config.read_text(encoding="utf-8")
+            for case, settings, code in (
+                # The doctor runs from anywhere; a session inside ~/work still imports.
+                ("scoped enable", "enabledProviders:\n  - path: ~/work\n    providers: [claude]\n", 1),
+                ("scoped enable, other keys", f"enabledProviders:\n  - pathPrefixes: [{host.root / 'other'}]\n"
+                 "    values: [claude]\n", 1),
+                ("scoped enable of another provider", "enabledProviders:\n  - path: ~/work\n    providers: [codex]\n", 0),
+                ("scoped disable", "enabledProviders: [claude]\ndisabledProviders:\n"
+                 f"  - paths: {host.root / 'work'}\n    items: [claude]\n", 1),
+                ("plain disable", "enabledProviders:\n  - path: ~/work\n    providers: [claude]\n"
+                 "disabledProviders: [claude]\n", 0),
+            ):
+                with self.subTest(case):
+                    host.agent_config.write_text(base + settings, encoding="utf-8")
+                    self.assertEqual(_run(host, legacy_omp=True)[0], code)
+
+    def test_undecodable_claude_config_is_reported_not_raised(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            host = _Host(Path(temp_dir))
+            with host.agent_config.open("a", encoding="utf-8") as config:
+                config.write("enabledProviders: [claude]\n")
+            host.claude_json.write_bytes(b"\xff")
+            code, output = _run(host, legacy_omp=True)
+        self.assertEqual(code, 1)
+        self.assertIn("unreadable JSON", output)
 
     def test_legacy_claude_config_override_enables_its_user_mcp(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:

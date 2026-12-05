@@ -1,8 +1,25 @@
 from __future__ import annotations
 
+import fcntl
+import tempfile
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
-from agentic_env.common import version_at_least
+from agentic_env.common import exclusive_file_lock, version_at_least
+
+
+class FileLockTests(unittest.TestCase):
+    def test_waiting_for_another_holder_is_announced(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            path = Path(temp_dir) / ".lock"
+            with path.open("a+b") as holder:
+                fcntl.flock(holder, fcntl.LOCK_EX)
+                # The holder releases once the waiting message is shown.
+                with patch("agentic_env.common.info", side_effect=lambda _: fcntl.flock(holder, fcntl.LOCK_UN)) as info:
+                    with exclusive_file_lock(path):
+                        pass
+        info.assert_called_once_with(f"Waiting for another agentic-env run to release {path}...")
 
 
 class VersionFloorTests(unittest.TestCase):

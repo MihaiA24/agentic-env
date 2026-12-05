@@ -55,8 +55,8 @@ def _parse(argv: list[str] | None = None) -> argparse.Namespace:
             "Install or update the agent CLIs, skills and MCP tooling, wire them, then run\n"
             "the doctor. A new host gets every CLI and the --skill-profile packs; an\n"
             "existing host gets the latest CLIs, refreshes the roster skills it has, is\n"
-            "offered each missing roster skill once, and loses dropped skills nobody\n"
-            "edited. Update this package first: git pull && uv tool install --force ."
+            "offered each missing roster skill until declined or installed, and loses\n"
+            "dropped skills nobody edited. Update this package first: git pull && uv tool install --force ."
         )
     )
     parser.add_argument("--skip-install-agents", action="store_true", help="Skip the install-agents phase.")

@@ -126,7 +126,7 @@ def _parse(argv: list[str]) -> argparse.Namespace:
     parser.add_argument(
         "--no-skills",
         action="store_true",
-        help="Do not add or remove global skill descriptors or OMP copies of store skills",
+        help="Do not add or remove global skill descriptors",
     )
     parser.add_argument(
         "--dry-run", action="store_true", help="Print actions without writing files"
@@ -141,8 +141,8 @@ def load_yaml_object(path: Path) -> dict[str, object] | None:
         return {}
     try:
         value = yaml.safe_load(path.read_text(encoding="utf-8"))
-    except yaml.YAMLError as exc:
-        warn(f"{path}: malformed YAML config ({exc})")
+    except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
+        warn(f"{path}: unreadable YAML config ({exc})")
         return None
     if value is None:
         return {}

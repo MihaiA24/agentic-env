@@ -83,7 +83,8 @@ echo "Testing commit $sha (uncommitted changes are not part of it) in $work"
 # clean-acceptance.sh reads the revision from GITHUB_SHA: the export has no .git.
 export GITHUB_SHA="$sha" COMPOSE_PROJECT_NAME="$project" SKIP_INSTALL=0
 UV_CACHE_DIR="$host_uv" UV_PYTHON_CACHE_DIR="$host_cache/python-downloads" \
-  UV_PROJECT_ENVIRONMENT="$work/venv" uv run --frozen pytest -q -p no:cacheprovider
+  UV_PROJECT_ENVIRONMENT="$work/venv" uv run --frozen pytest -q -p no:cacheprovider \
+  tests .agents/skills/verify-agentic-env/test_smoke.py
 bun test omp/hooks/
 
 linux_leg() {  # service target [compose flags]: one container through all three passes

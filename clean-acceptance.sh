@@ -50,7 +50,7 @@ if [ -n "${AGENTIC_ACCEPTANCE_CACHE:-}" ]; then
   _cache=$(resolve_cache_root AGENTIC_ACCEPTANCE_CACHE "$AGENTIC_ACCEPTANCE_CACHE" \
     "$_real_home" "$_smoke_home" "$_SCRIPT_DIR")
   validate_acceptance_cache "$_cache"
-  validate_cache_dirs "$_smoke_home/.cache" "$_npm_cache"
+  validate_cache_types "$_smoke_home/.cache" "$_npm_cache"
   mkdir -p "$_cache/artifacts" "$_cache/uv" "$_cache/python-downloads" "$_cache/npm/_cacache"
   mkdir -p "$_npm_cache"
   if [ -L "$_npm_cache/_cacache" ]; then

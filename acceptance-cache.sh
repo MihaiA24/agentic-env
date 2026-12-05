@@ -51,17 +51,25 @@ resolve_cache_root() (
   printf '%s\n' "$root"
 )
 
-validate_cache_dirs() (
-  # Callers list parents before leaves so no derived symlink is traversed.
+validate_cache_types() (
+  # Paths inside the disposable acceptance HOME: only their types matter.
   for directory do
     if [ -L "$directory" ]; then
       echo "Cache directory must not be a symlink: $directory" >&2
       exit 1
-    elif [ -d "$directory" ]; then
-      cache_outside_git "$directory" || exit 1
-    elif [ -e "$directory" ]; then
+    elif [ -e "$directory" ] && [ ! -d "$directory" ]; then
       echo "Cache path is not a directory: $directory" >&2
       exit 1
+    fi
+  done
+)
+
+validate_cache_dirs() (
+  # Callers list parents before leaves so no derived symlink is traversed.
+  for directory do
+    validate_cache_types "$directory" || exit 1
+    if [ -d "$directory" ]; then
+      cache_outside_git "$directory" || exit 1
     fi
   done
 )

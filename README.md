@@ -7,6 +7,7 @@ Install and maintain an OMP-primary, Hermes-secondary stack.
 - [Project memory](docs/project-memory-stack.md): per-repo setup.
 - [pstack workflow](guides/poteto-workflow.md): set up a project verifier and use it to prove changes, step by step. [About the pstack workflow](guides/poteto-workflow-background.md) summarises Lauren Tan's pstack articles and talk.
 - [Skill routing](guides/skill-routing.md): choose a skill for the task; every curated skill, when it runs, and who starts it.
+- [Review skill upstreams](guides/review-skill-upstreams.md): bring upstream changes to the curated skill packs into this repository and keep the local adaptations.
 - [OMP in T3 Code and PyCharm](guides/omp-acp.md): install optional desktop clients, register native ACP, and select OpenAI Fast with `/fast`.
 
 ## Quick usage
@@ -256,7 +257,7 @@ agentic-skill-drift                 # every pack and canonical installation
 agentic-skill-drift --pack ponytail --offline --no-upstream
 ```
 
-This is a deterministic, on-demand CLI: no agent is needed to fetch or compare skills. It checks complete packages (including scripts and references), limited to the manifest's curated roster—not newly published, unselected skills. It does not execute upstream skills, merge updates, change pins, or overwrite installed skills.
+This is a deterministic, on-demand CLI: no agent is needed to fetch or compare skills. It checks complete packages (including scripts and references), limited to the manifest's curated roster—not newly published, unselected skills. It does not execute upstream skills, merge updates, change pins, or overwrite installed skills; `python -m agentic_env.skill_merge` merges updates (below).
 
 Recovery commands preserve a custom `--skill-config` and reinstall only the affected skill (`--skill-pack <pack> --skill <name>`), never a whole profile. Pack names are valid selectors without repeating them in `aliases`.
 
@@ -274,17 +275,24 @@ Add `--diff` for unified diffs; add `--json` for machine-readable results. `--di
 | **Source** | Pack source against the reviewed fingerprint in [`skill-fingerprints.json`](agentic_env/skill-fingerprints.json). Unreviewed vendored edits show as `changed`. |
 | **Installed** | `~/.agents/skills/<skill>` against the pack source; `missing` or `modified`. Remote packs also report `foreign:<source>` from the skills CLI lockfile; vendored packs use content rather than stale lock origins. `--no-installed` skips this and the unmanaged-skill scan. |
 | **Upstream** | Pinned upstream package against the latest upstream package. Local adaptations do not affect this column. `absent` means the package exists at only one of the two revisions; `local` means it exists at neither, so the skill is maintained here and is not drift. |
+| **Derived** | For a skill whose manifest entry has `derived_from` (a list of `{"repo", "ref", "paths"}`, paths as globs from the repository root), each origin directory at the reviewed `ref` against the origin's latest. It watches upstreams a skill was ported from by hand, such as `review-loop` from Tstack. `absent` means the globs match nothing at either revision; `skipped` means no `derived_from` or `--no-upstream`. |
 | **Local/upstream** | Latest upstream package against our pack source. `different` exposes local deviations, including deliberate adaptations; it does **not** count as drift by itself. |
 
-`--diff` shows **pinned → latest** changes for update review and **latest → local** differences to identify adaptations. JSON includes both diffs and the pinned/latest refs per skill; a null diff means it was not computed, while an empty string means no differences.
+`--diff` shows **pinned → latest** changes for update review, **latest → local** differences to identify adaptations, and **reviewed → latest** changes of each `derived_from` origin. JSON includes the three diffs and the pinned/latest refs per skill; a null diff means it was not computed, while an empty string means no differences.
 
 Exit status: **0** no drift in requested checks; **1** drift detected (or invalid manifest/pack); **2** an incomplete check or invalid CLI usage. Unknown results take precedence over drift: a failed lookup/download is not a pass. `skipped` means explicitly disabled or not applicable because the pack has no comparable upstream metadata, not unknown.
 
 This command has no `--skills-dir` override; the Installed column always checks the canonical managed store. Check standalone copies with [destination verification](#verify-and-refresh-standalone-copies) instead.
 
-Pinned revisions come from the pack `source` for remote packs and the `upstream` block for vendored ones. Commit-pinned packs use `git ls-remote` to resolve default-branch HEAD, avoiding GitHub's anonymous REST API rate limit; Git must be on `PATH`. Tag-pinned packs use GitHub's latest release/tag API. Archives are cached under `${XDG_CACHE_HOME:-~/.cache}/agentic-env/skill-sources`. `--offline` uses cached trees but cannot establish today's upstream revision; use `--offline --no-upstream` for source/install checks only.
+Pinned revisions come from the pack `source` for remote packs, the `upstream` block for vendored ones, and each skill's `derived_from` refs. Commit-pinned packs use `git ls-remote` to resolve default-branch HEAD, avoiding GitHub's anonymous REST API rate limit; Git must be on `PATH`. Tag-pinned packs use GitHub's latest release/tag API. Archives are cached under `${XDG_CACHE_HOME:-~/.cache}/agentic-env/skill-sources`. `--offline` uses cached trees but cannot establish today's upstream revision; use `--offline --no-upstream` for source/install checks only.
 
-**Accepting an update remains a human/agent review step.** Review the upstream diff against each pack's `UPSTREAM.md`, preserve required local adaptations, and update vendored packages and their pin/provenance. Then record the reviewed state **from the repository root**, for example:
+**Accepting an update remains a human/agent review step.** Review the upstream diff against each pack's `UPSTREAM.md`, then merge it into a vendored pack from the repository root:
+
+```bash
+uv run --frozen python -m agentic_env.skill_merge --pack mattpocock [--skill <name>] [--from <ref>] [--to <ref>]
+```
+
+It three-way merges each changed upstream file into the vendored copy, with the pinned revision (`--from`) as the base and the latest (`--to`) as the change, through the same archive cache. A skill entry's `renames` maps upstream file names to local ones (`{"GLOSSARY-FORMAT.md": "CONTEXT-FORMAT.md"}`). It copies new upstream files, deletes files upstream deleted that carry no local change, and leaves conflicts as diff3 markers. Exit **0** is a clean merge, **1** lists the files that need a hand, **2** means a revision could not be fetched. It never edits the manifest. After the merge, resolve the conflicts and check the adaptations that `tests/test_vendored_packs.py` guards. Then move the pin and any reviewed `derived_from` ref, and update `UPSTREAM.md`. [Review skill upstreams](guides/review-skill-upstreams.md) gives the whole procedure. Then record the reviewed state **from the repository root**, for example:
 
 ```bash
 uv run --frozen agentic-skill-drift \

@@ -90,6 +90,40 @@ class MergeTests(unittest.TestCase):
             # Deleted upstream but adapted here: kept for a human to decide.
             self.assertEqual((alpha / "kept.md").read_text(encoding="utf-8"), "adapted\n")
 
+    def test_symlinks_and_file_directory_clashes_are_left_alone(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            outside = root / "outside.md"
+            outside.write_text("base\n", encoding="utf-8")
+            (root / "vendored" / "alpha").mkdir(parents=True)
+            (root / "vendored" / "alpha" / "linked.md").symlink_to(outside)
+            code = self._run(
+                root,
+                pinned={"alpha/SKILL.md": BODY, "alpha/linked.md": "base\n"},
+                latest={"alpha/SKILL.md": BODY, "alpha/linked.md": "upstream\n", "alpha/refs": "now a file\n"},
+                local={"alpha/SKILL.md": BODY, "alpha/refs/x.md": "ours\n"},
+            )
+            self.assertEqual(code, 1)
+            self.assertEqual(outside.read_text(encoding="utf-8"), "base\n")
+            refs = root / "vendored" / "alpha" / "refs"
+            self.assertEqual([path.name for path in refs.iterdir()], ["x.md"])
+            self.assertEqual((refs / "x.md").read_text(encoding="utf-8"), "ours\n")
+
+    def test_symlinked_package_root_is_left_alone(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            _write(root / "elsewhere", {"SKILL.md": BODY})
+            (root / "vendored").mkdir()
+            (root / "vendored" / "alpha").symlink_to(root / "elsewhere")
+            code = self._run(
+                root,
+                pinned={"alpha/SKILL.md": BODY},
+                latest={"alpha/SKILL.md": BODY.replace("line 7", "line 7 upstream")},
+                local={},
+            )
+            self.assertEqual(code, 1)
+            self.assertEqual((root / "elsewhere" / "SKILL.md").read_text(encoding="utf-8"), BODY)
+
 
 if __name__ == "__main__":
     unittest.main()

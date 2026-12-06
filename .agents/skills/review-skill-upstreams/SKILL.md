@@ -23,8 +23,8 @@ Effects: edits land in a dedicated worktree. Creating its branch, commits, pushe
 
 | Pack | Pin | Upstream path → vendored path | Provenance |
 |---|---|---|---|
-| `mattpocock` | `upstream.ref` | `skills/{engineering,productivity}/<name>/` → `agentic_env/vendored/mattpocock/skills/<name>/`; `domain-modeling`'s `renames` maps `GLOSSARY-FORMAT.md` → `CONTEXT-FORMAT.md` | `vendored/mattpocock/UPSTREAM.md` |
-| `pstack` | `upstream.ref` | `pstack/skills/<name>/` → `agentic_env/vendored/pstack/skills/<name>/` | `vendored/pstack/UPSTREAM.md` |
+| `mattpocock` | `upstream.ref` | `skills/{engineering,productivity}/<name>/` → `agentic_env/vendored/mattpocock/skills/<name>/`; `domain-modeling`'s `renames` maps `GLOSSARY-FORMAT.md` → `CONTEXT-FORMAT.md` | `agentic_env/vendored/mattpocock/UPSTREAM.md` |
+| `pstack` | `upstream.ref` | `pstack/skills/<name>/` → `agentic_env/vendored/pstack/skills/<name>/` | `agentic_env/vendored/pstack/UPSTREAM.md` |
 | `caveman`, `ponytail` | tag in `source` | installed from upstream, no vendored copy | DECISIONS §6 update paragraph |
 | first-party (`./skills`) | none | none | none |
 
@@ -54,11 +54,11 @@ uv run --frozen agentic-skill-drift --no-installed
 uv run --frozen agentic-skill-drift --no-installed --pack <pack> --diff --json > <tmp>/<pack>.json
 ```
 
-The JSON carries `pinned_ref`, `latest_ref` and, per skill, the pinned → latest diff and the `derived_diff` of its `derived_from` origins. Done when you hold a list of every skill with `changed` under **Upstream** or **Derived**, and every pack whose `pinned_ref` differs from `latest_ref`. `Local/upstream different` alone is our adaptations, not work.
+The JSON carries `pinned_ref`, `latest_ref` and, per skill, the pinned → latest diff and the `derived_diff` of its `derived_from` origins. Done when you hold a list of every skill with `changed` or `absent` under **Upstream** or **Derived**, and every pack whose `pinned_ref` differs from `latest_ref`. `Local/upstream different` alone is our adaptations, not work.
 
 ## 3. Read the changes
 
-Clone each upstream once: `git clone --filter=blob:none https://github.com/<repo> <tmp>/<repo>`. Fix the target `<to>` once per upstream and use it in steps 3, 4 and 6: a pack's `latest_ref` from the step 2 JSON, or for a `derived_from` origin `git -C <clone> rev-parse origin/HEAD`. For each pack behind its latest ref, and for each `derived_from` origin with **Derived** `changed`:
+Clone each upstream once: `git clone --filter=blob:none https://github.com/<repo> <tmp>/<repo>`. Fix the target `<to>` once per upstream and use it in steps 3, 4 and 6: a pack's `latest_ref` from the step 2 JSON, or for a `derived_from` origin `git -C <clone> rev-parse origin/HEAD`. For each pack behind its latest ref, and for each `derived_from` origin with **Derived** `changed` or `absent` (`absent`: find where the ported paths went, or record that the origin is gone):
 
 ```bash
 git -C <clone> log --format='%h %cs %s' <pin>..<to> -- <selected upstream paths>
@@ -83,7 +83,7 @@ Resolve each conflict with the upstream intent in the local form: upstream "call
 
 Port `derived_from` changes by hand: a `principle-*` rule change into `STANDARDS.md`, a `sol-loop` or `council` change into `review-loop/SKILL.md`.
 
-Done when `uv run --frozen pytest -q tests/test_vendored_packs.py` fails only on the baseline pin check, which step 6 clears, and every hunk of `git diff agentic_env/vendored` traces to a verdict. Those tests catch conflict markers and the local adaptations a merge most often drops.
+Done when `uv run --frozen pytest -q tests/test_vendored_packs.py` passes and every hunk of `git diff agentic_env/vendored` traces to a verdict. Those tests catch conflict markers, untranslated upstream wording, missing manual-only guards, and any line the `KEPT` table records that a merge dropped.
 
 ## 5. Decisions for the user
 
@@ -108,6 +108,7 @@ Use this checkout's module, never the installed `agentic-skill-drift`. Done when
 ## 7. Records
 
 - Each vendored pack's `UPSTREAM.md`: one dated paragraph or bullet naming each change with its verdict, the new packages left out and why, and any adaptation bullet the merge changed. The pin itself lives only in the manifest.
+- `KEPT` in `tests/test_vendored_packs.py`: a line that proves each adaptation the merge added or changed.
 - `DECISIONS_AI_TOOLING.md` §6: an `**Update of <date>:**` paragraph after the last one, with the new refs and what changed for users.
 - `guides/skill-routing.md` and `guides/poteto-workflow.md`: only where a skill's trigger, invocation or effects changed.
 

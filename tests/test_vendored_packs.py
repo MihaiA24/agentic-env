@@ -21,6 +21,103 @@ GUARDED = [MATT / "retro", MATT / "wizard"] + [
     path for path in PSTACK.iterdir() if path.is_dir() and path.name != "technical-writing"
 ]
 CONFLICT_MARKER = re.compile(r"^(<{7}|\|{7}|>{7})( |$)", re.MULTILINE)
+# Lines that prove a local adaptation each UPSTREAM.md records, by path under
+# VENDORED: native loading lines (OMP and Hermes halves), gates on effects
+# (commits, pushes, PRs, tracker writes), CONTEXT.md names and tracker
+# references. Local wording only.
+LOAD_GRILLING = "(OMP: `read skill://grilling` and `read skill://domain-modeling`; Hermes: `skill_view` for each)"
+LOAD_CODEBASE_DESIGN = "(OMP: `read skill://codebase-design`; Hermes: `skill_view codebase-design`)"
+KEPT: dict[str, tuple[str, ...]] = {
+    "mattpocock/skills/code-review/SKILL.md": (
+        "Read-only brief: report findings, change nothing.",
+        "If a dispatch fails (an error, a quota or rate limit, a timeout, or an axis that returns no report), stop.",
+        "docs/agents/issue-tracker.md",
+    ),
+    "mattpocock/skills/codebase-design/DESIGN-IT-TWICE.md": ("CONTEXT.md",),
+    "mattpocock/skills/diagnosing-bugs/SKILL.md": ("CONTEXT.md",),
+    "mattpocock/skills/domain-modeling/CONTEXT-FORMAT.md": ("CONTEXT.md",),
+    "mattpocock/skills/domain-modeling/SKILL.md": ("CONTEXT.md", "CONTEXT-FORMAT.md", "CONTEXT-MAP.md"),
+    "mattpocock/skills/grill-with-docs/SKILL.md": (LOAD_GRILLING,),
+    "mattpocock/skills/improve-codebase-architecture/SKILL.md": (
+        LOAD_CODEBASE_DESIGN,
+        LOAD_GRILLING,
+        "This skill surveys and reports; it never refactors.",
+        "CONTEXT.md",
+    ),
+    "mattpocock/skills/pr/SKILL.md": (
+        "Pushing, opening or editing a PR is a separate effect: do it only when the user authorises it.",
+        "CONTEXT.md",
+    ),
+    "mattpocock/skills/prototype/LOGIC.md": ("once the user agrees to that branch",),
+    "mattpocock/skills/prototype/SKILL.md": (
+        "Creating branches, committing and writing to the tracker are effects the user authorises",
+    ),
+    "mattpocock/skills/prototype/UI.md": ("create that branch only once the user agrees",),
+    "mattpocock/skills/research/SKILL.md": ("Save a single Markdown note only when the user requests a file",),
+    "mattpocock/skills/resolving-merge-conflicts/SKILL.md": (
+        "If the user asks to abort",
+        "Only when the user asked for the merge/rebase to be finished",
+        "Never push.",
+    ),
+    "mattpocock/skills/retro/SKILL.md": (
+        "(OMP: `read skill://writing-for-agents`; Hermes: `skill_view writing-for-agents`)",
+        "A retro reports; it lands nothing.",
+    ),
+    "mattpocock/skills/tdd/SKILL.md": (
+        LOAD_CODEBASE_DESIGN,
+        "Use when the user asks for test-first work by name",
+        "CONTEXT.md",
+    ),
+    "mattpocock/skills/to-spec/SKILL.md": (
+        "Publish it to the project issue tracker once they approve",
+        "never publish an unapproved spec",
+        "docs/agents/issue-tracker.md",
+    ),
+    "mattpocock/skills/to-tickets/SKILL.md": (
+        "Iterate until the user approves the breakdown",
+        "docs/agents/issue-tracker.md",
+    ),
+    "mattpocock/skills/wait-what/SKILL.md": ("CONTEXT.md", "CONTEXT-MAP.md"),
+    "mattpocock/skills/wayfinder/SKILL.md": (
+        LOAD_GRILLING,
+        "(OMP: `read skill://prototype`; Hermes: `skill_view prototype`)",
+        "(OMP: `read skill://research`; Hermes: `skill_view research`)",
+        "write nothing to the tracker until they approve",
+        "write nothing until they approve",
+        "only when the user has authorised it",
+        "Never open a PR for it",
+        "docs/agents/issue-tracker.md",
+    ),
+    "mattpocock/skills/wizard/SKILL.md": ("Committing it to the repo is a separate act the user asks for",),
+    "pstack/skills/benchmark-checklist/SKILL.md": (
+        "(OMP: `read skill://pr`; Hermes: `skill_view pr`)",
+        "Don't stop a process you didn't start unless the user says to.",
+    ),
+    "pstack/skills/blast-radius/SKILL.md": (
+        "resolve by name through `skill://<name>`",
+        "`skill_view` to load a sibling skill",
+        "Out of scope without a separate, explicit authorization",
+    ),
+    "pstack/skills/correct/SKILL.md": ("This pass is read-only", "commit it only when the user approves"),
+    "pstack/skills/how/SKILL.md": ("`how` is read-only by purpose.",),
+    "pstack/skills/maintain-verification-skill/SKILL.md": (
+        "Creating a branch, committing, pushing and opening a PR are four separate effects",
+    ),
+    "pstack/skills/review-loop/SKILL.md": (
+        "(`skill://code-review/scripts/review_snapshot.py` in OMP, `skill_view` in Hermes)",
+        "Commit per round, push, or edit a PR description only when the request names that step.",
+    ),
+    "pstack/skills/show-me-your-work/SKILL.md": (
+        "(`skill://show-me-your-work/scripts/log.sh` in OMP, the path `skill_view` reports in Hermes)",
+        "(`skill://review-loop/scripts/run_reviewers.py`)",
+        "only with the user's go-ahead for that commit",
+    ),
+    "pstack/skills/teach/SKILL.md": (
+        "(`skill://how` and `skill://why` in OMP, `skill_view` in Hermes)",
+        "it edits no code and writes no lesson files",
+    ),
+    "pstack/skills/why/SKILL.md": ("`why` is read-only.",),
+}
 
 
 def _text_files(root: Path) -> list[tuple[Path, str]]:
@@ -66,6 +163,14 @@ class VendoredAdaptationTests(unittest.TestCase):
         self.assertIn("scripts/review_snapshot.py", (package / "SKILL.md").read_text(encoding="utf-8"))
         self.assertTrue((package / "scripts" / "review_snapshot.py").is_file())
         self.assertTrue((package / "STANDARDS.md").is_file())
+
+    def test_recorded_adaptations_keep_their_lines(self) -> None:
+        for relative, phrases in KEPT.items():
+            with self.subTest(file=relative):
+                path = VENDORED / relative
+                self.assertTrue(path.is_file(), "file gone")
+                text = path.read_text(encoding="utf-8")
+                self.assertEqual([phrase for phrase in phrases if phrase not in text], [])
 
     def test_baseline_records_the_manifest_pins(self) -> None:
         """The manifest holds each pin; a bump without a re-recorded baseline fails here."""

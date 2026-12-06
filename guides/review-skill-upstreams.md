@@ -36,7 +36,7 @@ The agent edits the worktree only. It does not commit, push, open a PR, run `./l
 ## Check the result
 
 1. Read `git diff agentic_env/vendored`. Every hunk matches a change named in the new dated paragraph of that pack's `UPSTREAM.md`. The agent produced most hunks with `python -m agentic_env.skill_merge`. It three-way merges each upstream change into the vendored file and leaves conflict markers where the change and a local adaptation edit the same lines.
-2. Check that the local adaptations listed in each `UPSTREAM.md` survived. `tests/test_vendored_packs.py` catches the adaptations a merge most often loses: it fails on conflict markers, on upstream's `Skill tool`, `GLOSSARY` or `setup-matt-pocock-skills` wording, and on a manual-only skill without its `Manual only:` guard. Read the gates on branches, commits and tracker writes yourself.
+2. Check that the local adaptations listed in each `UPSTREAM.md` survived. `tests/test_vendored_packs.py` fails on conflict markers, on upstream's `Skill tool`, `GLOSSARY` or `setup-matt-pocock-skills` wording, on a manual-only skill without its `Manual only:` guard, and on a file that lost a line its `KEPT` table records: a native loading line, a gate on commits, pushes, PRs or tracker writes, a `CONTEXT.md` name or a tracker reference. Check any adaptation the table does not list yourself.
 3. Run the checks:
 
    ```bash

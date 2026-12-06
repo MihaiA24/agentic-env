@@ -41,10 +41,16 @@ def merge_skill(
         if base_bytes == theirs_bytes:
             continue
         ours = local / renames.get(name, name)
+        label = f"{local.name}/{renames.get(name, name)}"
+        # Never write through a symlink (the package root included), over a directory, or under a file.
+        if ours.is_symlink() or (ours.exists() and not ours.is_file()) or any(
+            p.is_symlink() or (p.exists() and not p.is_dir()) for p in ours.parents if p == local or local in p.parents
+        ):
+            findings.append(f"{label}: collides with a local symlink, directory or file; resolve by hand")
+            continue
         ours_bytes = ours.read_bytes() if ours.is_file() else None
         if ours_bytes == theirs_bytes:
             continue
-        label = f"{local.name}/{renames.get(name, name)}"
         if theirs is None:
             if ours_bytes == base_bytes:
                 ours.unlink()

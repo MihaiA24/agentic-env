@@ -31,7 +31,8 @@ KEPT: dict[str, tuple[str, ...]] = {
     "mattpocock/skills/code-review/SKILL.md": (
         "Read-only brief: report findings, change nothing.",
         "If a dispatch fails (an error, a quota or rate limit, a timeout, or an axis that returns no report), stop.",
-        "docs/agents/issue-tracker.md",
+        "Fetch them by the workflow in `docs/agents/issue-tracker.md` if the repo documents one;"
+        " otherwise ask the user how issues are tracked here.",
     ),
     "mattpocock/skills/codebase-design/DESIGN-IT-TWICE.md": ("CONTEXT.md",),
     "mattpocock/skills/diagnosing-bugs/SKILL.md": ("CONTEXT.md",),
@@ -70,12 +71,17 @@ KEPT: dict[str, tuple[str, ...]] = {
     ),
     "mattpocock/skills/to-spec/SKILL.md": (
         "Publish it to the project issue tracker once they approve",
-        "never publish an unapproved spec",
-        "docs/agents/issue-tracker.md",
+        "Publication is a separate effect from writing: never publish an unapproved spec.",
+        "`docs/agents/issue-tracker.md` records where this repo tracks work and how to write to it."
+        " If it is missing, ask the user where the spec should be published",
     ),
     "mattpocock/skills/to-tickets/SKILL.md": (
         "Iterate until the user approves the breakdown",
-        "docs/agents/issue-tracker.md",
+        "`docs/agents/issue-tracker.md` records where this repo tracks work and how to write to it."
+        " If it is missing, ask the user where tickets should go",
+        "**How** depends on the tracker `docs/agents/issue-tracker.md` configures",
+        "make each ticket its sub-issue with the operation `docs/agents/issue-tracker.md` names;"
+        " if it names none, the **Parent** section alone carries the link.",
     ),
     "mattpocock/skills/wait-what/SKILL.md": ("CONTEXT.md", "CONTEXT-MAP.md"),
     "mattpocock/skills/wayfinder/SKILL.md": (
@@ -86,7 +92,8 @@ KEPT: dict[str, tuple[str, ...]] = {
         "write nothing until they approve",
         "only when the user has authorised it",
         "Never open a PR for it",
-        "docs/agents/issue-tracker.md",
+        "`docs/agents/issue-tracker.md` records where this repo tracks work and how to read and write it."
+        ' Consult its "Wayfinding operations" section for how _this_ repo expresses them.',
     ),
     "mattpocock/skills/wizard/SKILL.md": ("Committing it to the repo is a separate act the user asks for",),
     "pstack/skills/benchmark-checklist/SKILL.md": (

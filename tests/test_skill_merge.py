@@ -21,14 +21,17 @@ def _write(root: Path, files: dict[str, str]) -> None:
 class MergeTests(unittest.TestCase):
     """Real `git merge-file` on package trees; only the remote lookup and download are replaced."""
 
-    def _run(self, root: Path, pinned: dict[str, str], latest: dict[str, str], local: dict[str, str]) -> int:
+    def _run(
+        self, root: Path, pinned: dict[str, str], latest: dict[str, str], local: dict[str, str],
+        source: str = "./vendored",
+    ) -> int:
         _write(root / "pinned" / "skills", pinned)
         _write(root / "latest" / "skills", latest)
         _write(root / "vendored", local)
         config = root / "packs.json"
         config.write_text(json.dumps({
             "packs": [{
-                "name": "pack", "source": "./vendored", "label": "pack",
+                "name": "pack", "source": source, "label": "pack",
                 "upstream": {"repo": "owner/repo", "ref": PINNED, "path": "skills"},
                 "skills": [
                     {"name": "alpha", "renames": {"GLOSSARY-FORMAT.md": "CONTEXT-FORMAT.md"}},
@@ -123,6 +126,93 @@ class MergeTests(unittest.TestCase):
             )
             self.assertEqual(code, 1)
             self.assertEqual((root / "elsewhere" / "SKILL.md").read_text(encoding="utf-8"), BODY)
+
+    def test_symlinked_pack_folder_is_left_alone(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            (root / "elsewhere").mkdir()
+            (root / "vendored").symlink_to(root / "elsewhere")
+            code = self._run(
+                root,
+                pinned={"alpha/SKILL.md": BODY},
+                latest={"alpha/SKILL.md": BODY.replace("line 7", "line 7 upstream")},
+                local={"alpha/SKILL.md": BODY},
+            )
+            self.assertEqual(code, 1)
+            self.assertEqual((root / "elsewhere" / "alpha" / "SKILL.md").read_text(encoding="utf-8"), BODY)
+
+    def test_pack_folder_outside_the_manifest_folder_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            outside = Path(temp_dir) / "outside" / "alpha" / "SKILL.md"
+            _write(outside.parents[1], {"alpha/SKILL.md": BODY})
+            for source in ("./../outside", f"./{outside.parents[1].resolve()}"):
+                with self.subTest(source=source):
+                    code = self._run(
+                        Path(temp_dir) / "repo",
+                        pinned={"alpha/SKILL.md": BODY},
+                        latest={"alpha/SKILL.md": BODY.replace("line 7", "line 7 upstream")},
+                        local={"alpha/SKILL.md": BODY},
+                        source=source,
+                    )
+                    self.assertEqual(code, 1)
+                    self.assertEqual(outside.read_text(encoding="utf-8"), BODY)
+
+    def test_symlinked_upstream_package_is_left_alone(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            _write(root / "latest" / "skills", {"beta/SKILL.md": BODY.replace("line 7", "line 7 upstream")})
+            (root / "latest" / "skills" / "alpha").symlink_to("beta")
+            code = self._run(root, pinned={"alpha/SKILL.md": BODY}, latest={}, local={"alpha/SKILL.md": BODY})
+            self.assertEqual(code, 1)
+            self.assertEqual((root / "vendored" / "alpha" / "SKILL.md").read_text(encoding="utf-8"), BODY)
+
+    def test_package_missing_at_the_pin_is_left_alone(self) -> None:
+        # A vendored package came from the pin, so its absence there means discovery missed it.
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            code = self._run(
+                root,
+                pinned={"beta/SKILL.md": BODY},
+                latest={"alpha/SKILL.md": BODY, "alpha/new.md": "new\n"},
+                local={"alpha/SKILL.md": BODY},
+            )
+            self.assertEqual(code, 1)
+            self.assertFalse((root / "vendored" / "alpha" / "new.md").exists())
+
+    def test_upstream_symlink_changes_leave_the_package_alone(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            upstream = root / "latest" / "skills" / "alpha"
+            upstream.mkdir(parents=True)
+            (upstream / "refs").symlink_to("docs")  # a directory became a symlink
+            (upstream / "link.md").symlink_to("SKILL.md")
+            code = self._run(
+                root,
+                pinned={"alpha/SKILL.md": BODY, "alpha/refs/a.md": "a\n"},
+                latest={"alpha/SKILL.md": BODY.replace("line 7", "line 7 upstream"), "alpha/docs/a.md": "a\n"},
+                local={"alpha/SKILL.md": BODY, "alpha/refs/a.md": "a\n"},
+            )
+            self.assertEqual(code, 1)
+            alpha = root / "vendored" / "alpha"
+            self.assertEqual(sorted(p.relative_to(alpha).as_posix() for p in alpha.rglob("*")),
+                             ["SKILL.md", "refs", "refs/a.md"])
+            self.assertEqual((alpha / "SKILL.md").read_text(encoding="utf-8"), BODY)
+
+    def test_upstream_executable_bit_change_is_reported(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            script = root / "latest" / "skills" / "alpha" / "run.sh"
+            script.parent.mkdir(parents=True)
+            script.write_text("echo\n", encoding="utf-8")
+            script.chmod(0o755)
+            code = self._run(
+                root,
+                pinned={"alpha/SKILL.md": BODY, "alpha/run.sh": "echo\n"},
+                latest={"alpha/SKILL.md": BODY, "alpha/run.sh": "echo\n"},
+                local={"alpha/SKILL.md": BODY, "alpha/run.sh": "echo\n"},
+            )
+            self.assertEqual(code, 1)
+            self.assertFalse((root / "vendored" / "alpha" / "run.sh").stat().st_mode & 0o111)
 
 
 if __name__ == "__main__":

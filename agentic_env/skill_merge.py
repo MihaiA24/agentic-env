@@ -11,6 +11,7 @@ baseline for the human to update after review.
 from __future__ import annotations
 
 import argparse
+import os
 import shutil
 import subprocess
 import sys
@@ -21,27 +22,42 @@ from .install_skills_mcps import SKILL_PACK_CONFIG_PATH, load_skill_manifest
 from .skill_drift import _scoped, fetch_tree, latest_ref, locate_skill
 
 
-def _files(root: Path | None) -> dict[str, Path]:
-    if root is None:
-        return {}
-    return {path.relative_to(root).as_posix(): path for path in root.rglob("*") if path.is_file()}
+def _files(root: Path) -> dict[str, Path]:
+    """Regular files by relative name; `_links` covers symlinks."""
+    return {p.relative_to(root).as_posix(): p for p in root.rglob("*") if p.is_file() and not p.is_symlink()}
+
+
+def _links(root: Path) -> dict[str, str]:
+    """Symlinks by relative name, with their targets."""
+    return {p.relative_to(root).as_posix(): os.readlink(p) for p in root.rglob("*") if p.is_symlink()}
+
+
+def _executable(path: Path) -> bool:
+    return bool(path.stat().st_mode & 0o111)
 
 
 def merge_skill(
-    local: Path, pinned: Path | None, latest: Path, renames: dict[str, str], labels: tuple[str, str]
+    local: Path, pinned: Path, latest: Path, renames: dict[str, str], labels: tuple[str, str]
 ) -> list[str]:
     """Merge one package in place. `renames` maps upstream names to local ones.
     Returns what needs a human: conflicts and changes the merge cannot place."""
+    # `git merge-file` carries neither symlinks nor executable bits, and a directory that
+    # became a symlink would read as deleted files: leave the whole package to a human.
+    if latest.is_symlink() or pinned.is_symlink() or _links(pinned) != _links(latest):
+        return [f"{local.name}: upstream symlinks changed; merge this package by hand"]
     findings: list[str] = []
     before, after = _files(pinned), _files(latest)
     for name in sorted(before.keys() | after.keys()):
         base, theirs = before.get(name), after.get(name)
+        ours = local / renames.get(name, name)
+        label = f"{local.name}/{renames.get(name, name)}"
+        if base and theirs and _executable(base) != _executable(theirs):
+            findings.append(f"{label}: its executable bit changed upstream; resolve by hand")
+            continue
         base_bytes = base.read_bytes() if base else None
         theirs_bytes = theirs.read_bytes() if theirs else None
         if base_bytes == theirs_bytes:
             continue
-        ours = local / renames.get(name, name)
-        label = f"{local.name}/{renames.get(name, name)}"
         # Never write through a symlink (the package root included), over a directory, or under a file.
         if ours.is_symlink() or (ours.exists() and not ours.is_file()) or any(
             p.is_symlink() or (p.exists() and not p.is_dir()) for p in ours.parents if p == local or local in p.parents
@@ -107,6 +123,12 @@ def main(argv: list[str] | None = None) -> int:
     if unknown:
         warn(f"Not in the {pack.name} roster: {', '.join(unknown)}")
         return 1
+    config_dir = manifest.config_path.parent.resolve()
+    local_root = Path(manifest.source(pack.name))
+    # Resolving must not move the folder: a symlink or `..` on the way could lead out of the repository.
+    if local_root != config_dir / pack.source[2:] or config_dir not in local_root.parents:
+        warn(f"{pack.source}: the pack folder must sit inside {config_dir} with no symlink or `..` on the way")
+        return 1
 
     upstream = pack.upstream
     base_ref = args.base or upstream.ref
@@ -122,7 +144,6 @@ def main(argv: list[str] | None = None) -> int:
         warn(f"{upstream.repo}: could not fetch {base_ref} and {target_ref}")
         return 2
 
-    local_root = Path(manifest.source(pack.name))
     labels = (f"{upstream.repo}@{base_ref[:12]}", f"{upstream.repo}@{target_ref[:12]}")
     findings: list[str] = []
     for skill in args.skill or pack.skills:
@@ -133,6 +154,9 @@ def main(argv: list[str] | None = None) -> int:
             findings.append(f"{skill}: removed upstream at {target_ref}")
         elif not (local_root / skill / "SKILL.md").is_file():
             findings.append(f"{skill}: in the roster but not vendored")
+        elif pinned_dir is None:
+            # It was vendored from the pin, so a miss there means a symlink or move hid it.
+            findings.append(f"{skill}: not found at {base_ref}; merge it by hand")
         else:
             findings.extend(
                 merge_skill(local_root / skill, pinned_dir, latest_dir, pack.renames.get(skill, {}), labels)

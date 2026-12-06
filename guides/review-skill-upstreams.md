@@ -10,8 +10,8 @@ From the repository root, run:
 uv run --frozen agentic-skill-drift --no-installed
 ```
 
-- If it exits 0, no selected skill changed upstream.
 - If it exits 1 and the **Upstream** or **Derived** column shows `changed` or `absent`, run the review.
+- If it exits 0 but prints `<pack>: pinned <ref>, upstream at <ref>`, upstream moved past the pin without changing a selected skill's content. It may have added a skill or changed a file's executable bit, so run the review. The agent lists each new upstream skill for you to decide on.
 
 The **Derived** column covers the skills ported by hand from another repository: `review-loop` from Tstack's `sol-loop` and `council`, and `code-review/STANDARDS.md` from pstack's `principle-*` skills.
 
@@ -44,7 +44,7 @@ The agent edits the worktree only. It does not commit, push, open a PR, run `./l
    uv run --frozen agentic-skill-drift --no-installed
    ```
 
-   Drift exits 0 when no selected skill and no `derived_from` origin changed upstream after its recorded ref, and every fingerprint is recorded.
+   Drift exits 0 when no selected skill and no `derived_from` origin changed upstream after its recorded ref, and no source differs from its recorded fingerprint. A skill without a recorded fingerprint shows `new` and does not fail the check.
 
 ## Finish the branch
 

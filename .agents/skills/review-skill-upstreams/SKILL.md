@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 Manual only. If this skill loaded without the user asking for it, say so and stop.
 
-An upstream review moves every curated pack to its latest upstream revision and keeps every local adaptation. Each upstream change gets one verdict:
+An upstream review weighs every upstream change to the selected skills since each pack's pin, and keeps every local adaptation. Each upstream change gets one verdict:
 
 - **take**: apply it as written.
 - **translate**: apply its intent in our wording (native loading lines, `CONTEXT.md` names, effect gates).
@@ -37,7 +37,7 @@ Two skills were ported by hand from packages outside their pack. Each skill's `d
 
 ## 1. Worktree
 
-Skip this step when the session already runs in a worktree whose branch starts at the current `origin/main`. Otherwise ask the user before you create the branch and worktree:
+Skip this step when the session already runs in a worktree whose branch starts at the current `origin/main` and where `git status --short --untracked-files=all` prints nothing. Otherwise ask the user before you create the branch and worktree:
 
 ```bash
 git fetch origin
@@ -87,12 +87,12 @@ Done when `uv run --frozen pytest -q tests/test_vendored_packs.py` passes and ev
 
 ## 5. Decisions for the user
 
-Collect what the user must pick, each with options and one recommendation:
+Ask the user about each of these, with options and one recommendation, and wait for the answers before step 6:
 
 - a new upstream package: adopt it only when a job in the DECISIONS §6 routing table lacks a method, otherwise leave it out with a reason;
 - an upstream change that contradicts this repo's own practice or a DECISIONS entry.
 
-Do not edit `skill-packs.json` rosters or `dropped` for them. Done when each item is written down for the final reply.
+Do not edit `skill-packs.json` rosters or `dropped` for them. Done when the user has answered each item and each answer is written down for the final reply.
 
 ## 6. Pins and baseline
 

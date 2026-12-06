@@ -157,12 +157,44 @@ class MergeTests(unittest.TestCase):
                     self.assertEqual(code, 1)
                     self.assertEqual(outside.read_text(encoding="utf-8"), BODY)
 
-    def test_symlinked_upstream_package_is_left_alone(self) -> None:
+    def test_upstream_package_reached_through_a_symlink_is_left_alone(self) -> None:
+        changed = BODY.replace("line 7", "line 7 upstream")
+        # Files under `latest/`, then the symlink and its target.
+        for files, link, target in (
+            ({"skills/beta/SKILL.md": changed}, "skills/alpha", "beta"),
+            ({"real/alpha/SKILL.md": changed}, "skills", "real"),
+        ):
+            with self.subTest(link=link), tempfile.TemporaryDirectory() as temp_dir:
+                root = Path(temp_dir)
+                _write(root / "latest", files)
+                (root / "latest" / link).symlink_to(target)
+                code = self._run(root, pinned={"alpha/SKILL.md": BODY}, latest={}, local={"alpha/SKILL.md": BODY})
+                self.assertEqual(code, 1)
+                self.assertEqual((root / "vendored" / "alpha" / "SKILL.md").read_text(encoding="utf-8"), BODY)
+
+    def test_skill_hidden_behind_a_folder_symlink_is_reported(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
-            _write(root / "latest" / "skills", {"beta/SKILL.md": BODY.replace("line 7", "line 7 upstream")})
-            (root / "latest" / "skills" / "alpha").symlink_to("beta")
-            code = self._run(root, pinned={"alpha/SKILL.md": BODY}, latest={}, local={"alpha/SKILL.md": BODY})
+            for tree, body in (("pinned", BODY), ("latest", BODY.replace("line 7", "line 7 upstream"))):
+                _write(root / tree / "shared", {"alpha/SKILL.md": body})
+                (root / tree / "skills").mkdir()
+                (root / tree / "skills" / "category").symlink_to("../shared")
+            code = self._run(root, pinned={}, latest={}, local={"alpha/SKILL.md": BODY})
+            self.assertEqual(code, 1)
+
+    def test_unchanged_upstream_symlink_still_leaves_the_package_alone(self) -> None:
+        # Its target may have changed, and the merge cannot carry the link either way.
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            for tree in ("pinned", "latest"):
+                (root / tree / "skills" / "alpha").mkdir(parents=True)
+                (root / tree / "skills" / "alpha" / "link.md").symlink_to("SKILL.md")
+            code = self._run(
+                root,
+                pinned={"alpha/SKILL.md": BODY},
+                latest={"alpha/SKILL.md": BODY.replace("line 7", "line 7 upstream")},
+                local={"alpha/SKILL.md": BODY},
+            )
             self.assertEqual(code, 1)
             self.assertEqual((root / "vendored" / "alpha" / "SKILL.md").read_text(encoding="utf-8"), BODY)
 

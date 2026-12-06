@@ -11,7 +11,7 @@ uv run --frozen agentic-skill-drift --no-installed
 ```
 
 - If it exits 1 and the **Upstream** or **Derived** column shows `changed` or `absent`, run the review.
-- If it exits 0 but prints `<pack>: pinned <ref>, upstream at <ref>`, upstream moved past the pin without changing a selected skill's content. It may have added a skill or changed a file's executable bit, so run the review. The agent lists each new upstream skill for you to decide on.
+- If it prints `<pack>: pinned <ref>, upstream at <ref>`, run the review even when it exits 0: upstream moved past the pin and may have added a skill or changed a file's executable bit. The agent lists each new upstream skill for you to decide on.
 
 The **Derived** column covers the skills ported by hand from another repository: `review-loop` from Tstack's `sol-loop` and `council`, and `code-review/STANDARDS.md` from pstack's `principle-*` skills.
 

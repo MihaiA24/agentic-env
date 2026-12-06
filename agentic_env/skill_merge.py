@@ -11,7 +11,6 @@ baseline for the human to update after review.
 from __future__ import annotations
 
 import argparse
-import os
 import shutil
 import subprocess
 import sys
@@ -23,13 +22,15 @@ from .skill_drift import _scoped, fetch_tree, latest_ref, locate_skill
 
 
 def _files(root: Path) -> dict[str, Path]:
-    """Regular files by relative name; `_links` covers symlinks."""
-    return {p.relative_to(root).as_posix(): p for p in root.rglob("*") if p.is_file() and not p.is_symlink()}
+    return {path.relative_to(root).as_posix(): path for path in root.rglob("*") if path.is_file()}
 
 
-def _links(root: Path) -> dict[str, str]:
-    """Symlinks by relative name, with their targets."""
-    return {p.relative_to(root).as_posix(): os.readlink(p) for p in root.rglob("*") if p.is_symlink()}
+def _linked(tree: Path, package: Path) -> bool:
+    """A symlink in `package`, or between the archive root `tree` and it. `git merge-file`
+    carries no symlink, and a directory that became one would read as deleted files."""
+    return package.resolve() != tree.resolve() / package.relative_to(tree) or any(
+        path.is_symlink() for path in package.rglob("*")
+    )
 
 
 def _executable(path: Path) -> bool:
@@ -41,10 +42,7 @@ def merge_skill(
 ) -> list[str]:
     """Merge one package in place. `renames` maps upstream names to local ones.
     Returns what needs a human: conflicts and changes the merge cannot place."""
-    # `git merge-file` carries neither symlinks nor executable bits, and a directory that
-    # became a symlink would read as deleted files: leave the whole package to a human.
-    if latest.is_symlink() or pinned.is_symlink() or _links(pinned) != _links(latest):
-        return [f"{local.name}: upstream symlinks changed; merge this package by hand"]
+    # `git merge-file` carries no executable bit.
     findings: list[str] = []
     before, after = _files(pinned), _files(latest)
     for name in sorted(before.keys() | after.keys()):
@@ -138,8 +136,9 @@ def main(argv: list[str] | None = None) -> int:
     if target_ref == base_ref:
         ok(f"{pack.name}: already at {base_ref}")
         return 0
-    pinned = _scoped(fetch_tree(upstream.repo, base_ref, offline=False), upstream)
-    latest = _scoped(fetch_tree(upstream.repo, target_ref, offline=False), upstream)
+    pinned_tree = fetch_tree(upstream.repo, base_ref, offline=False)
+    latest_tree = fetch_tree(upstream.repo, target_ref, offline=False)
+    pinned, latest = _scoped(pinned_tree, upstream), _scoped(latest_tree, upstream)
     if pinned is None or latest is None:
         warn(f"{upstream.repo}: could not fetch {base_ref} and {target_ref}")
         return 2
@@ -149,6 +148,9 @@ def main(argv: list[str] | None = None) -> int:
     for skill in args.skill or pack.skills:
         pinned_dir, latest_dir = locate_skill(pinned, skill), locate_skill(latest, skill)
         if pinned_dir is None and latest_dir is None:
+            # Discovery does not follow folder symlinks, so one could hide an upstream skill.
+            if any(path.is_symlink() and path.is_dir() for tree in (pinned, latest) for path in tree.rglob("*")):
+                findings.append(f"{skill}: not found upstream, but a folder symlink there could hide it")
             continue  # Maintained here; drift reports it as `local`.
         if latest_dir is None:
             findings.append(f"{skill}: removed upstream at {target_ref}")
@@ -157,6 +159,8 @@ def main(argv: list[str] | None = None) -> int:
         elif pinned_dir is None:
             # It was vendored from the pin, so a miss there means a symlink or move hid it.
             findings.append(f"{skill}: not found at {base_ref}; merge it by hand")
+        elif _linked(pinned_tree, pinned_dir) or _linked(latest_tree, latest_dir):
+            findings.append(f"{skill}: an upstream symlink sits in or above it; merge it by hand")
         else:
             findings.extend(
                 merge_skill(local_root / skill, pinned_dir, latest_dir, pack.renames.get(skill, {}), labels)

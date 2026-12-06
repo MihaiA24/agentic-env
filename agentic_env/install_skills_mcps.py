@@ -11,7 +11,7 @@ import shlex
 import shutil
 import subprocess
 import sys
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from dataclasses import dataclass, field
 
 import questionary
@@ -283,8 +283,9 @@ def _parse_skill_pack_config(payload: object, path: Path) -> SkillManifest | Non
                 warn(f"Invalid upstream {key} for pack '{name}' in {path}: {value!r}")
                 return None
             upstream_fields[key] = value.strip()
-        scope = Path(upstream_fields.get("path", ""))
-        if scope.is_absolute() or ".." in scope.parts:
+        # Windows parsing is the strictest: it also roots `\skills` and `C:skills`, and reads both separators.
+        scope = PureWindowsPath(upstream_fields.get("path", ""))
+        if scope.anchor or ".." in scope.parts:
             warn(f"Invalid upstream path for pack '{name}' in {path}: it must stay inside the upstream repository")
             return None
 

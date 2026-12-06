@@ -182,7 +182,7 @@ class MergeTests(unittest.TestCase):
             with patch.object(skill_merge, "warn") as warn:
                 code = self._run(root, pinned={}, latest={}, local={"alpha/SKILL.md": BODY})
             self.assertEqual(code, 1)
-            self.assertIn("alpha: not found upstream, but a folder symlink there could hide it", str(warn.call_args_list))
+            warn.assert_any_call("alpha: not found upstream, but a folder symlink there could hide it")
 
     def test_unchanged_upstream_symlink_still_leaves_the_package_alone(self) -> None:
         # Its target may have changed, and the merge cannot carry the link either way.

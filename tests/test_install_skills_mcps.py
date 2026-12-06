@@ -237,6 +237,10 @@ class InstallSkillsMcpsTests(unittest.TestCase):
                 self.assertEqual(partial.source("pack"), str((partial.config_path.parent / source[2:]).resolve()) if source.startswith("./") else source)
                 self.assertIsNone(partial.packs["pack"].upstream)
 
+        for scope in ("/tmp/skills", "skills/../../outside"):
+            with self.subTest(scope=scope):
+                self.assertIsNone(load({"name": "pack", "source": "./v", "upstream": {"repo": "o/r", "ref": "a", "path": scope}}))
+
     @patch("agentic_env.install_skills_mcps._validate_remote_contract", return_value=True)
     @patch("agentic_env.install_skills_mcps._install_skills", return_value=True)
     @patch("agentic_env.install_skills_mcps._install_codebase_memory", return_value=True)

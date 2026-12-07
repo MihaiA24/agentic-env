@@ -3,7 +3,7 @@
   "packs": {
     "mattpocock": {
       "source": "./vendored/mattpocock/skills",
-      "upstream": "mattpocock/skills@f72828b1963140a33111a18bb3c4c64ebac305bc",
+      "upstream": "mattpocock/skills@b2fb44151ea2afdfc7a15b5928eff495285e2dc4",
       "skills": {
         "code-review": "6c3c82aaf215d49802746e01c75b6527bbe6cd9a5153a6f41f11c0be4093782d",
         "codebase-design": "5cc2906c4e0e918d4315b59dc71f45639314d317a1dca771d1cad4fb58e3793b",
@@ -36,7 +36,7 @@
     },
     "pstack": {
       "source": "./vendored/pstack/skills",
-      "upstream": "cursor/plugins@a19705b938adff9da71d626b13e8c7901370f8ef",
+      "upstream": "cursor/plugins@dc596cc050ee187d0a3d67360e764e4c8238f543",
       "skills": {
         "benchmark-checklist": "d503ad5dc9cc45742428595d36cabd187e93bee9169a9b1c5b166fcdd9c6f7b0",
         "blast-radius": "a0add4213bb98378d4a5c04e4bdbfc8e539003e16fc2f8d24e36d18504aa84e2",

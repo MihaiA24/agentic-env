@@ -11,7 +11,7 @@
       ],
       "upstream": {
         "repo": "mattpocock/skills",
-        "ref": "f72828b1963140a33111a18bb3c4c64ebac305bc",
+        "ref": "b2fb44151ea2afdfc7a15b5928eff495285e2dc4",
         "path": "skills"
       },
       "skills": [
@@ -35,7 +35,7 @@
           "derived_from": [
             {
               "repo": "cursor/plugins",
-              "ref": "a19705b938adff9da71d626b13e8c7901370f8ef",
+              "ref": "dc596cc050ee187d0a3d67360e764e4c8238f543",
               "paths": [
                 "pstack/skills/principle-prove-it-works",
                 "pstack/skills/principle-build-the-lever",
@@ -83,7 +83,7 @@
       ],
       "upstream": {
         "repo": "cursor/plugins",
-        "ref": "a19705b938adff9da71d626b13e8c7901370f8ef",
+        "ref": "dc596cc050ee187d0a3d67360e764e4c8238f543",
         "path": "pstack"
       },
       "skills": [

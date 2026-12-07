@@ -110,7 +110,24 @@ def _install_hermes(non_interactive: bool) -> bool:
     return True
 
 
+def _self_update(label: str, binary: str) -> bool:
+    """Run the agent's own `update`, which skips an install already at the latest release."""
+    info(f"Updating {label} with `{binary} update`...")
+    try:
+        run([binary, "update"])
+    except (OSError, subprocess.CalledProcessError) as exc:
+        warn(f"{label}: `{binary} update` failed: {exc}")
+        return False
+    if not cmd_version_at_least(binary, STACK_VERSION_FLOORS[binary]):
+        warn(f"{label}: installed version is below the reviewed version")
+        return False
+    ok(f"{label}: `{binary} update` finished")
+    return True
+
+
 def _install_omp(non_interactive: bool, *, force: bool = False) -> bool:
+    if force and cmd_exists("omp"):
+        return _self_update("OMP / Oh My Pi", "omp")
     if not force and cmd_version_at_least("omp", STACK_VERSION_FLOORS["omp"]):
         if not ask(
             "Reinstall OMP / Oh My Pi", default=False, non_interactive=non_interactive
@@ -238,6 +255,18 @@ def _install_codex(non_interactive: bool, *, force: bool = False) -> bool:
         warn("npm is required to install OpenAI Codex CLI")
         return False
 
+    if force:
+        try:
+            latest = subprocess.run(
+                ["npm", "view", OPENAI_CODEX_PACKAGE, "version"],
+                capture_output=True, text=True, check=True, timeout=60,
+            ).stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            latest = ""  # Unknown latest release: fall through to the install.
+        if cmd_version_at_least("codex", latest):
+            skip(f"OpenAI Codex CLI: already the latest release ({latest})")
+            return True
+
     if not force and cmd_version_at_least("codex", STACK_VERSION_FLOORS["codex"]):
         if not ask(
             "Reinstall OpenAI Codex CLI", default=False, non_interactive=non_interactive
@@ -261,6 +290,8 @@ def _install_codex(non_interactive: bool, *, force: bool = False) -> bool:
 
 
 def _install_claude(non_interactive: bool, *, force: bool = False) -> bool:
+    if force and cmd_exists("claude"):
+        return _self_update("Claude Code", "claude")
     if not force and cmd_version_at_least("claude", STACK_VERSION_FLOORS["claude"]):
         if not ask(
             "Reinstall Claude Code", default=False, non_interactive=non_interactive
@@ -339,8 +370,8 @@ def _parse(argv: list[str]) -> argparse.Namespace:
         "--update",
         action="store_true",
         help=(
-            "Install the latest OMP, Codex and Claude Code releases even when the "
-            "installed ones meet the reviewed floor; Hermes stays pinned"
+            "Bring OMP, Codex and Claude Code to their latest releases, skipping ones "
+            "already there: installed OMP and Claude Code run their own `update`; Hermes stays pinned"
         ),
     )
     parser.add_argument("--yes", action="store_true", help="Assume defaults in prompts")

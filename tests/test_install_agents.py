@@ -171,7 +171,7 @@ class InstallOmpReleaseTests(unittest.TestCase):
         self, warn, ok, info
     ) -> None:
         binary = self.publish()
-        self.assertTrue(install_agents._install_omp(True, force=True))
+        self.assertTrue(install_agents._install_omp_release())
 
         installed = self.bin / "omp"
         self.assertEqual(installed.read_bytes(), binary)
@@ -205,29 +205,14 @@ class InstallOmpReleaseTests(unittest.TestCase):
             for tag in ("v99.0.0", "v99.0.1"):
                 self.assertEqual(self.paths().count(f"/releases/download/{tag}/{self.asset}"), 1)
 
-    def test_force_updates_a_compliant_install_but_default_leaves_it_alone(self, warn, ok, info) -> None:
-        self.bin.mkdir()
-        installed = self.bin / "omp"
-        previous = b"#!/bin/sh\necho omp/99.0.0\n"
-        installed.write_bytes(previous)
-        installed.chmod(0o755)
-        replacement = self.publish("99.0.1")
-
-        self.assertTrue(install_agents._install_omp(True))
-        self.assertEqual(installed.read_bytes(), previous)
-        self.assertEqual(self.server.requests, [])
-
-        self.assertTrue(install_agents._install_omp(True, force=True))
-        self.assertEqual(installed.read_bytes(), replacement)
-
-    def test_below_floor_update_preserves_existing_executable(self, warn, ok, info) -> None:
+    def test_below_floor_release_preserves_existing_executable(self, warn, ok, info) -> None:
         self.bin.mkdir()
         installed = self.bin / "omp"
         previous = b"#!/bin/sh\necho omp/99.0.0\n"
         installed.write_bytes(previous)
         installed.chmod(0o755)
         self.publish("1.0.0")
-        self.assertFalse(install_agents._install_omp(True, force=True))
+        self.assertFalse(install_agents._install_omp_release())
         self.assertEqual(installed.read_bytes(), previous)
         self.assertEqual(sorted(p.name for p in self.bin.iterdir()), ["omp"])
 
@@ -247,7 +232,7 @@ class InstallOmpReleaseTests(unittest.TestCase):
             shadow.chmod(0o755)
             for path in (f"{shadow_dir}{os.pathsep}{self.bin}", str(empty_dir)):
                 with self.subTest(version=version, path=path), patch.dict(os.environ, {"PATH": path}):
-                    self.assertFalse(install_agents._install_omp(True, force=True))
+                    self.assertFalse(install_agents._install_omp_release())
                     self.assertEqual((self.bin / "omp").read_bytes(), binary)
                     self.assertEqual(shadow.read_bytes(), stale)
 
@@ -257,7 +242,7 @@ class InstallOmpReleaseTests(unittest.TestCase):
         (alias_dir / "omp").symlink_to(self.bin / "omp")
         binary = self.publish()
         with patch.dict(os.environ, {"PATH": f"{alias_dir}{os.pathsep}{self.bin}"}):
-            self.assertTrue(install_agents._install_omp(True, force=True))
+            self.assertTrue(install_agents._install_omp_release())
         self.assertEqual((self.bin / "omp").read_bytes(), binary)
         self.assertTrue((alias_dir / "omp").is_symlink())
 
@@ -317,6 +302,68 @@ class InstallOmpReleaseTests(unittest.TestCase):
         self.assertFalse(install_agents._install_omp_release())
         self.assertEqual(self.server.requests, [("HEAD", "/releases/latest")])
         self.assertFalse(self.bin.exists())
+
+
+class UpdateTests(unittest.TestCase):
+    """`--update` against stand-in agents on an isolated PATH: an installed agent
+    updates itself, or stays put when it is already the latest release."""
+
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.bin = Path(temporary.name)
+        self.log = self.bin / "calls.log"
+        patchers = (
+            patch.dict(os.environ, {"PATH": str(self.bin)}),
+            patch.object(install_agents, "_install_omp_release", return_value=True),
+            patch.object(install_agents, "run_remote_script", return_value=True),
+        )
+        _, self.release, self.remote_script = (patcher.start() for patcher in patchers)
+        for patcher in patchers:
+            self.addCleanup(patcher.stop)
+
+    def fake(self, name: str, output: str, *, fail: str = "never") -> None:
+        """Stand-in `name`: logs its arguments, exits 1 when the first is `fail`, else prints `output`."""
+        script = self.bin / name
+        script.write_text(
+            f'#!/bin/sh\necho "{name} $*" >> "{self.log}"\n[ "$1" = {fail} ] && exit 1\necho "{output}"\n'
+        )
+        script.chmod(0o755)
+
+    def calls(self) -> list[str]:
+        return self.log.read_text().splitlines() if self.log.exists() else []
+
+    def test_installed_omp_and_claude_run_their_own_update(self) -> None:
+        for name, install, fresh_install in (
+            ("omp", install_agents._install_omp, self.release),
+            ("claude", install_agents._install_claude, self.remote_script),
+        ):
+            with self.subTest(name=name):
+                self.fake(name, f"{name} 99.0.0")
+                self.assertTrue(install(True))
+                self.assertNotIn(f"{name} update", self.calls())
+                self.assertTrue(install(True, force=True))
+                self.assertIn(f"{name} update", self.calls())
+                self.fake(name, f"{name} 99.0.0", fail="update")
+                self.assertFalse(install(True, force=True))
+                fresh_install.assert_not_called()
+                # Not installed: --update falls back to the fresh install.
+                (self.bin / name).unlink()
+                install(True, force=True)
+                fresh_install.assert_called_once()
+
+    def test_codex_reinstalls_only_when_npm_has_a_newer_release(self) -> None:
+        self.fake("codex", "codex-cli 99.0.0")
+        for latest, fail, installs in (
+            ("99.0.0", "never", False),
+            ("99.1.0", "never", True),
+            ("", "view", True),  # Registry lookup failed: install rather than guess.
+        ):
+            with self.subTest(latest=latest, fail=fail):
+                self.log.unlink(missing_ok=True)
+                self.fake("npm", latest, fail=fail)
+                self.assertTrue(install_agents._install_codex(True, force=True))
+                self.assertEqual(any(call.startswith("npm install") for call in self.calls()), installs)
 
 
 class InstallAgentsTests(unittest.TestCase):

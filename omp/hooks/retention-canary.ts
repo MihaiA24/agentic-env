@@ -102,7 +102,7 @@ export function checkRetention(opts: {
 				: "never (empty bank)";
 			warnings.push(
 				`[retention-canary] Mnemopi bank ${bank} last retained ${when}, but ${sessionsSince} sessions ran since. ` +
-					`Retention may be silently dead (07-19→08-10 class gap). Check memory wiring; keep decisions in committed docs (ADR-0002).`,
+					`Retention may be silently dead (07-19→08-10 class gap). Check memory wiring; keep decisions in committed docs (ADR-0011).`,
 			);
 		}
 	}

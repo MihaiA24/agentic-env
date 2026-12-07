@@ -1,8 +1,10 @@
 """Compare the curated skill roster against its sources. Read-only.
 
-Three questions per skill in the manifest:
+Four questions per skill in the manifest:
 
 * `upstream` — did the pack's upstream change since the pinned revision?
+* `derived`  — did the upstream directories a local skill was derived from by
+  hand (`derived_from` in the manifest) change since the reviewed revision?
 * `source`   — does the pack source still hash to the reviewed fingerprint?
 * `install`  — does the installed copy match that source, and, for a remote
   pack, did the skills CLI install it from that repo?
@@ -37,6 +39,7 @@ from .common import fetch_url, info, ok, skip, warn
 from .install_skills_mcps import (
     SKILL_PACK_CONFIG_PATH,
     SkillManifest,
+    SkillOrigin,
     SkillUpstream,
     load_skill_manifest,
 )
@@ -84,12 +87,17 @@ class SkillStatus:
     latest_ref: str | None = None
     upstream_diff: str | None = None
     local_diff: str | None = None
+    derived: str = "skipped"
+    derived_diff: str | None = None
 
     def drifted(self) -> bool:
         return any(
             value not in ("ok", UNKNOWN, "new", "skipped", "local", NOT_INSTALLED)
-            for value in (self.source, self.install, self.upstream)
+            for value in (self.source, self.install, self.upstream, self.derived)
         )
+
+    def incomplete(self) -> bool:
+        return UNKNOWN in (self.source, self.install, self.upstream, self.derived)
 
 
 def diff_skill(before: Path | None, after: Path | None, before_label: str, after_label: str) -> str:
@@ -233,6 +241,48 @@ def source_root(
     return _scoped(fetch_tree(upstream.repo, upstream.ref, offline=offline), upstream)
 
 
+def _origin_packages(tree: Path, patterns: tuple[str, ...]) -> dict[str, Path]:
+    return {
+        match.relative_to(tree).as_posix(): match
+        for pattern in patterns
+        for match in tree.glob(pattern)
+        if match.is_dir()
+    }
+
+
+def derived_status(
+    origins: tuple[SkillOrigin, ...], *, offline: bool, show_diff: bool
+) -> tuple[str, str | None]:
+    """Compare each origin's directories at the reviewed ref with upstream today.
+    A missing origin at either revision is `absent`; any failed lookup is unknown."""
+    statuses: set[str] = set()
+    diffs: list[str] = []
+    for origin in origins:
+        newest = None if offline else latest_ref(SkillUpstream(repo=origin.repo, ref=origin.ref))
+        reviewed = fetch_tree(origin.repo, origin.ref, offline=offline) if newest else None
+        latest = fetch_tree(origin.repo, newest, offline=offline) if newest else None
+        if reviewed is None or latest is None:
+            return UNKNOWN, None
+        before = _origin_packages(reviewed, origin.paths)
+        after = _origin_packages(latest, origin.paths)
+        if not before or not after:
+            statuses.add("absent")
+        elif {name: digest_tree(path) for name, path in before.items()} != {
+            name: digest_tree(path) for name, path in after.items()
+        }:
+            statuses.add("changed")
+        if show_diff:
+            diffs.extend(
+                diff_skill(
+                    before.get(name), after.get(name),
+                    f"{origin.repo}@{origin.ref}/{name}", f"{origin.repo}@{newest}/{name}",
+                )
+                for name in sorted(before.keys() | after.keys())
+            )
+    status = next((value for value in ("absent", "changed") if value in statuses), "ok")
+    return status, "".join(diffs) if show_diff else None
+
+
 def _baseline_packs(path: Path) -> dict[str, object] | None:
     """Raw `packs` of the baseline file: `{}` when absent, None when unreadable."""
     try:
@@ -290,6 +340,7 @@ def inspect_pack(
     show_diff: bool = False,
 ) -> list[SkillStatus]:
     upstream = manifest.packs[pack].upstream
+    derived_from = manifest.packs[pack].derived_from if check_upstream else {}
     check_upstream = check_upstream and upstream is not None
     pinned_source = source_root(manifest, pack, upstream, offline=offline)
 
@@ -368,6 +419,11 @@ def inspect_pack(
                     f"{pack}@{newest}/{skill}", f"local/{pack}/{skill}",
                 )
 
+        derived, derived_diff = (
+            derived_status(derived_from[skill], offline=offline, show_diff=show_diff)
+            if skill in derived_from else ("skipped", None)
+        )
+
         rows.append(
             SkillStatus(
                 pack=pack,
@@ -381,6 +437,8 @@ def inspect_pack(
                 latest_ref=newest,
                 upstream_diff=upstream_diff,
                 local_diff=local_diff,
+                derived=derived,
+                derived_diff=derived_diff,
             )
         )
 
@@ -462,12 +520,12 @@ def _cell(value: str) -> str:
 
 def report(manifest: SkillManifest, rows: list[SkillStatus], extra: list[str]) -> None:
     table = Table(title="agentic-skill-drift", show_lines=False)
-    for column in ("Pack", "Skill", "Source", "Installed", "Upstream", "Local/upstream"):
+    for column in ("Pack", "Skill", "Source", "Installed", "Upstream", "Derived", "Local/upstream"):
         table.add_column(column, overflow="fold")
     for row in rows:
         table.add_row(
             row.pack, row.skill, _cell(row.source), _cell(row.install), _cell(row.upstream),
-            _cell(row.local_upstream),
+            _cell(row.derived), _cell(row.local_upstream),
         )
     common.console.print(table)
 
@@ -477,15 +535,16 @@ def report(manifest: SkillManifest, rows: list[SkillStatus], extra: list[str]) -
         for row in drifted:
             if row.install in ("missing", "modified") or row.install.startswith("foreign:"):
                 warn(f"{row.skill}: install {row.install} — fix with `{_fix(manifest, row)}`")
-    elif not any(UNKNOWN in (row.source, row.install, row.upstream) for row in rows):
+    elif not any(row.incomplete() for row in rows):
         absent = sum(row.install == NOT_INSTALLED for row in rows)
         note = f"; {absent} not installed" if absent else ""
         ok(f"{len(rows)} curated skills: no drift (local adaptations excluded{note})")
 
-    if any(UNKNOWN in (row.source, row.install, row.upstream) for row in rows):
+    if any(row.incomplete() for row in rows):
         warn("Check incomplete: unknown is not a pass")
     for row in rows:
         for label, diff in (("Upstream changes (pinned -> latest)", row.upstream_diff),
+                            ("Derived-from changes (reviewed -> latest)", row.derived_diff),
                             ("Local differences (latest -> local)", row.local_diff)):
             if diff:
                 common.console.print(f"\n{row.pack}/{row.skill}: {label}", markup=False)
@@ -612,7 +671,7 @@ def main(argv: list[str] | None = None) -> int:
         else:
             report(manifest, rows, extra)
 
-        if any(UNKNOWN in (row.source, row.install, row.upstream) for row in rows):
+        if any(row.incomplete() for row in rows):
             return 2
         return 1 if any(row.drifted() for row in rows) else 0
 

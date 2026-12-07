@@ -46,7 +46,21 @@ class InstallSkillsMcpsTests(unittest.TestCase):
             ],
         }
 
-        for payload in (invalid_profiles, invalid_duplicates):
+        # Upstream paths and local rename targets must stay inside their roots: the merge
+        # command writes renamed files into the vendored package.
+        escaping_paths = [
+            {"name": "tdd", "derived_from": [{"repo": "o/r", "ref": "x", "paths": ["../outside"]}]},
+            {"name": "tdd", "derived_from": [{"repo": "o/r", "ref": "x", "paths": []}]},
+            {"name": "tdd", "derived_from": [{"repo": "o/r", "ref": "x", "paths": [" /etc"]}]},
+            {"name": "tdd", "renames": {"GLOSSARY.md": "../../CONTEXT.md"}},
+            {"name": "tdd", "renames": {"GLOSSARY.md": "/tmp/CONTEXT.md"}},
+        ]
+        invalid_skills = [
+            {"packs": [{"name": "mattpocock", "source": "./skills", "skills": [skill]}]}
+            for skill in escaping_paths
+        ]
+
+        for payload in (invalid_profiles, invalid_duplicates, *invalid_skills):
             with tempfile.TemporaryDirectory() as temp_dir:
                 path = Path(temp_dir) / "skill-packs.json"
                 path.write_text(json.dumps(payload), encoding="utf-8")
@@ -222,6 +236,10 @@ class InstallSkillsMcpsTests(unittest.TestCase):
                 assert partial is not None
                 self.assertEqual(partial.source("pack"), str((partial.config_path.parent / source[2:]).resolve()) if source.startswith("./") else source)
                 self.assertIsNone(partial.packs["pack"].upstream)
+
+        for scope in ("/tmp/skills", "C:skills", "skills/../../outside"):
+            with self.subTest(scope=scope):
+                self.assertIsNone(load({"name": "pack", "source": "./v", "upstream": {"repo": "o/r", "ref": "a", "path": scope}}))
 
     @patch("agentic_env.install_skills_mcps._validate_remote_contract", return_value=True)
     @patch("agentic_env.install_skills_mcps._install_skills", return_value=True)

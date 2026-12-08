@@ -63,12 +63,7 @@ class VerifierSafetyTests(unittest.TestCase):
         uv = binaries / "uv"
         uv.write_text(f"#!{sys.executable}\n" + _STORAGE_PROBE, encoding="utf-8")
         uv.chmod(0o755)
-        environment = patch.dict(
-            os.environ,
-            {
-                "PATH": str(binaries) + os.pathsep + os.environ.get("PATH", os.defpath),
-            },
-        )
+        environment = patch.dict(os.environ, {"PATH": str(binaries) + os.pathsep + os.environ.get("PATH", os.defpath)})
         environment.start()
         self.addCleanup(environment.stop)
         self.seed_current_workspace()
@@ -80,22 +75,9 @@ class VerifierSafetyTests(unittest.TestCase):
         python.parent.mkdir(parents=True, exist_ok=True)
         python.write_text("fixture interpreter\n", encoding="utf-8")
         (self.base / "owner.json").write_text(
-            json.dumps(
-                {
-                    "checkout": str(self.root),
-                    "profile": self.control.PROFILE,
-                }
-            ),
-            encoding="utf-8",
+            json.dumps({"checkout": str(self.root), "profile": self.control.PROFILE}), encoding="utf-8"
         )
-        (self.data / "build.json").write_text(
-            json.dumps(
-                {
-                    "fingerprint": self.control.fingerprint(),
-                }
-            ),
-            encoding="utf-8",
-        )
+        (self.data / "build.json").write_text(json.dumps({"fingerprint": self.control.fingerprint()}), encoding="utf-8")
 
     def invoke(self, *arguments: str) -> tuple[int, str, str]:
         stdout, stderr = io.StringIO(), io.StringIO()
@@ -123,10 +105,7 @@ class VerifierSafetyTests(unittest.TestCase):
     def test_foreign_ownership_refuses_launch_drive_and_cleanup(self) -> None:
         owner_path = self.base / "owner.json"
         foreign_record = json.dumps(
-            {
-                "checkout": str(self.temporary / "other-checkout"),
-                "profile": self.control.PROFILE,
-            }
+            {"checkout": str(self.temporary / "other-checkout"), "profile": self.control.PROFILE}
         )
         owner_path.write_text(foreign_record, encoding="utf-8")
         keep = self.data / "keep.txt"

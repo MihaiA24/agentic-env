@@ -59,10 +59,7 @@ def _mcp_servers(path: Path) -> tuple[dict[str, object], list[object]] | None:
         return None
     servers = data.get("mcpServers")
     disabled = data.get("disabledServers")
-    return (
-        servers if isinstance(servers, dict) else {},
-        disabled if isinstance(disabled, list) else [],
-    )
+    return (servers if isinstance(servers, dict) else {}, disabled if isinstance(disabled, list) else [])
 
 
 def _interception_prose(servers: dict[str, object]) -> list[str]:
@@ -242,11 +239,7 @@ def _check_hermes() -> list[Check]:
     if entries is not None and not isinstance(entries, dict):
         checks.append(
             Check(
-                "hermes mcp_servers",
-                False,
-                "must be an object",
-                f"fix mcp_servers in {label} by hand",
-                mandatory=False,
+                "hermes mcp_servers", False, "must be an object", f"fix mcp_servers in {label} by hand", mandatory=False
             )
         )
     else:

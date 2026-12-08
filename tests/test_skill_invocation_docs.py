@@ -13,9 +13,7 @@ def manual_flags(skills_dir: Path) -> dict[str, bool]:
     """Skill name -> True when its frontmatter sets disable-model-invocation: true."""
     return {
         skill.parent.name: re.search(
-            r"^disable-model-invocation:\s*true\s*$",
-            skill.read_text(encoding="utf-8").split("---", 2)[1],
-            re.MULTILINE,
+            r"^disable-model-invocation:\s*true\s*$", skill.read_text(encoding="utf-8").split("---", 2)[1], re.MULTILINE
         )
         is not None
         for skill in skills_dir.glob("*/SKILL.md")

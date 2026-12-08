@@ -50,11 +50,7 @@ def validate_remote_contract_reference(
     return True
 
 
-def validate_remote_contract(
-    entries: Mapping[str, Mapping[str, str | bool]],
-    *,
-    scope: str,
-) -> bool:
+def validate_remote_contract(entries: Mapping[str, Mapping[str, str | bool]], *, scope: str) -> bool:
     """Validate all configured remote contract entries for a script."""
     ok_all = True
     for entry in entries.values():

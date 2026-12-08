@@ -36,8 +36,18 @@ artifacts = [
 
 [tool.ruff]
 line-length = 120
+indent-width = 4
 extend-exclude = ["agentic_env/skills", "agentic_env/vendored"]
 force-exclude = true
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+skip-magic-trailing-comma = true
+line-ending = "auto"
+
+[tool.ruff.lint.isort]
+split-on-trailing-comma = false  # Ruff requires this with skip-magic-trailing-comma.
 
 [tool.mypy]
 python_version = "3.12"

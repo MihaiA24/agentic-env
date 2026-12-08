@@ -8,25 +8,16 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from agentic_env import (
-    configure_agent_mcps,
-    install_agents,
-    install_skills_mcps,
-    stack_metadata,
-)
+from agentic_env import configure_agent_mcps, install_agents, install_skills_mcps, stack_metadata
 from agentic_env.common import install_pinned_binary_archive
 from agentic_env.remote_install_contract import validate_remote_contract
 
 
 class StackMetadataTests(unittest.TestCase):
     def test_remote_contracts_are_canonical(self) -> None:
+        assert validate_remote_contract(stack_metadata.AGENTS_INSTALL_REMOTE_CONTRACT, scope="agentic-install-agents")
         assert validate_remote_contract(
-            stack_metadata.AGENTS_INSTALL_REMOTE_CONTRACT,
-            scope="agentic-install-agents",
-        )
-        assert validate_remote_contract(
-            stack_metadata.SKILLS_INSTALL_REMOTE_CONTRACT,
-            scope="agentic-install-skills-mcps",
+            stack_metadata.SKILLS_INSTALL_REMOTE_CONTRACT, scope="agentic-install-skills-mcps"
         )
 
     def test_install_modules_reference_canonical_metadata(self) -> None:
@@ -61,20 +52,11 @@ class StackMetadataTests(unittest.TestCase):
                 install.assert_called_once_with(True, update=update)
 
     def test_agent_installers_fetch_latest_except_pinned_hermes(self) -> None:
-        for checkout_exists, branch in (
-            (False, ["--branch", stack_metadata.HERMES_TAG]),
-            (True, []),
-        ):
+        for checkout_exists, branch in ((False, ["--branch", stack_metadata.HERMES_TAG]), (True, [])):
             with (
-                patch(
-                    "agentic_env.install_agents.cmd_version_at_least",
-                    side_effect=[False, True],
-                ),
+                patch("agentic_env.install_agents.cmd_version_at_least", side_effect=[False, True]),
                 patch("agentic_env.install_agents.cmd_exists", return_value=False),
-                patch(
-                    "agentic_env.install_agents._hermes_checkout_exists",
-                    return_value=checkout_exists,
-                ),
+                patch("agentic_env.install_agents._hermes_checkout_exists", return_value=checkout_exists),
                 patch("agentic_env.install_agents.run_remote_script", return_value=True) as remote,
             ):
                 assert install_agents._install_hermes(True) is True
@@ -86,17 +68,9 @@ class StackMetadataTests(unittest.TestCase):
                 ]
 
     def test_release_archive_contract_covers_supported_hosts(self) -> None:
-        platforms = {
-            ("darwin", "amd64"),
-            ("darwin", "arm64"),
-            ("linux", "amd64"),
-            ("linux", "arm64"),
-        }
+        platforms = {("darwin", "amd64"), ("darwin", "arm64"), ("linux", "amd64"), ("linux", "arm64")}
         assert {key[:2] for key in stack_metadata.CODEBASE_MEMORY_ARCHIVES} == platforms
-        assert {key[2] for key in stack_metadata.CODEBASE_MEMORY_ARCHIVES} == {
-            False,
-            True,
-        }
+        assert {key[2] for key in stack_metadata.CODEBASE_MEMORY_ARCHIVES} == {False, True}
         for _, checksum in stack_metadata.CODEBASE_MEMORY_ARCHIVES.values():
             assert len(checksum) == 64
             int(checksum, 16)
@@ -113,10 +87,7 @@ class StackMetadataTests(unittest.TestCase):
         with (
             tempfile.TemporaryDirectory() as home,
             patch.object(Path, "home", return_value=Path(home)),
-            patch(
-                "agentic_env.common.urllib.request.urlopen",
-                return_value=io.BytesIO(payload),
-            ),
+            patch("agentic_env.common.urllib.request.urlopen", return_value=io.BytesIO(payload)),
         ):
             assert install_pinned_binary_archive(
                 label="tool",

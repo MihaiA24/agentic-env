@@ -209,8 +209,7 @@ class LocalCiGateTests(unittest.TestCase):
         shutil.copyfile(SCRIPT.with_name("check.sh"), self.repo / "check.sh")
         shutil.copyfile(SCRIPT.with_name("docker-compose.yml"), self.repo / "docker-compose.yml")
         (self.repo / "clean-acceptance.sh").write_text(
-            f'exec {shlex.quote(str(self.bin / "native-acceptance"))} "$@"\n',
-            encoding="utf-8",
+            f'exec {shlex.quote(str(self.bin / "native-acceptance"))} "$@"\n', encoding="utf-8"
         )
         self.host = self.root / "host"
         self.host.mkdir()

@@ -118,7 +118,7 @@ def merge_skill(local: Path, pinned: Path, latest: Path, renames: dict[str, str]
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Merge upstream changes into a vendored skill pack, keeping local adaptations",
+        description="Merge upstream changes into a vendored skill pack, keeping local adaptations"
     )
     parser.add_argument("--pack", required=True, help="vendored pack to update")
     parser.add_argument("--skill", action="append", default=[], help="limit to this roster skill (repeatable)")

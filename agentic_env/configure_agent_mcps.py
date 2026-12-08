@@ -49,9 +49,7 @@ class Skill:
 
 MCP_SERVERS: dict[str, McpServer] = {
     "codebase-memory-mcp": McpServer(
-        name="codebase-memory-mcp",
-        command="codebase-memory-mcp",
-        requires=("codebase-memory-mcp",),
+        name="codebase-memory-mcp", command="codebase-memory-mcp", requires=("codebase-memory-mcp",)
     ),
     "agentmemory": McpServer(
         name="agentmemory",
@@ -95,15 +93,9 @@ SKILLS = _load_builtin_skills()
 
 AGENT_CHOICES = CONFIGURE_AGENT_CHOICES
 _HOME = Path.home().resolve()
-OMP_MCP_PATHS = (
-    Path.home() / ".omp" / "agent" / "mcp.json",
-    Path.home() / ".pi" / "agent" / "mcp.json",
-)
+OMP_MCP_PATHS = (Path.home() / ".omp" / "agent" / "mcp.json", Path.home() / ".pi" / "agent" / "mcp.json")
 OMP_AGENT_CONFIG_PATH = Path.home() / ".omp" / "agent" / "config.yml"
-OMP_SKILL_ROOTS = (
-    _HOME / ".omp" / "agent" / "skills",
-    _HOME / ".pi" / "agent" / "skills",
-)
+OMP_SKILL_ROOTS = (_HOME / ".omp" / "agent" / "skills", _HOME / ".pi" / "agent" / "skills")
 HERMES_CONFIG_PATH = Path.home() / ".hermes" / "config.yaml"
 HERMES_SKILL_ROOT = Path.home() / ".hermes" / "skills"
 
@@ -228,10 +220,7 @@ def add_hermes_servers(data: dict[str, object], servers: list[McpServer]) -> boo
 
 
 def validate_hermes_config(
-    data: dict[str, object],
-    servers: list[McpServer],
-    *,
-    required_provider: str | None = None,
+    data: dict[str, object], servers: list[McpServer], *, required_provider: str | None = None
 ) -> bool:
     mcp_servers = data.get("mcp_servers")
     if not isinstance(mcp_servers, dict):
@@ -249,13 +238,7 @@ def validate_hermes_config(
     return isinstance(provider, str) and provider == required_provider
 
 
-def _merge_omp_mcp(
-    path: Path,
-    data: dict[str, object],
-    *,
-    remove: tuple[str, ...],
-    gate: tuple[str, ...],
-) -> bool:
+def _merge_omp_mcp(path: Path, data: dict[str, object], *, remove: tuple[str, ...], gate: tuple[str, ...]) -> bool:
     """Gate and drop names in parsed ``mcp.json`` data; True when changed.
 
     Raises ``ValueError`` for malformed blocks, which are never rewritten."""
@@ -660,13 +643,7 @@ def warn_missing_commands(servers: list[McpServer]) -> None:
                 warn(f"{server.name}: required command '{command}' not found on PATH")
 
 
-def _select(
-    flag_values: list[str] | None,
-    choices: list[str],
-    prompt: str,
-    *,
-    non_interactive: bool,
-) -> list[str]:
+def _select(flag_values: list[str] | None, choices: list[str], prompt: str, *, non_interactive: bool) -> list[str]:
     """Flags win and `all` expands; otherwise prompt, or take everything with no terminal."""
     if flag_values is not None:
         return choices if "all" in flag_values else list(dict.fromkeys(flag_values))

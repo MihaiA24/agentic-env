@@ -8,10 +8,7 @@ from __future__ import annotations
 
 from typing import Final
 
-from .remote_install_contract import (
-    REMOTE_KIND_NPM,
-    REMOTE_KIND_SCRIPT,
-)
+from .remote_install_contract import REMOTE_KIND_NPM, REMOTE_KIND_SCRIPT
 
 # Reviewed stack release. These are version floors, not pins: install and update
 # fetch the latest release and verify it is at or above the floor. At each

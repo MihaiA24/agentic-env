@@ -155,11 +155,7 @@ class UpstreamResolutionTests(unittest.TestCase):
                     },
                     clear=True,
                 ),
-                patch.object(
-                    skill_drift,
-                    "fetch_url",
-                    side_effect=AssertionError("unexpected HTTP request"),
-                ) as fetch,
+                patch.object(skill_drift, "fetch_url", side_effect=AssertionError("unexpected HTTP request")) as fetch,
             ):
                 subprocess.run(
                     ["git", "init", "--quiet", "--initial-branch=trunk", str(repo)],
@@ -187,9 +183,7 @@ class UpstreamResolutionTests(unittest.TestCase):
                     timeout=10,
                 )
                 head = subprocess.check_output(
-                    ["git", "-C", str(repo), "rev-parse", "HEAD"],
-                    text=True,
-                    timeout=10,
+                    ["git", "-C", str(repo), "rev-parse", "HEAD"], text=True, timeout=10
                 ).strip()
                 upstream = manifest.packs["pack"].upstream
                 assert upstream is not None
@@ -219,12 +213,7 @@ class InspectPackTests(unittest.TestCase):
     ) -> list[skill_drift.SkillStatus]:
         with patch.object(skill_drift, "CANONICAL_SKILL_ROOT", installed):
             return skill_drift.inspect_pack(
-                manifest,
-                "pack",
-                baseline=baseline or {},
-                lock=lock or {},
-                offline=True,
-                check_upstream=False,
+                manifest, "pack", baseline=baseline or {}, lock=lock or {}, offline=True, check_upstream=False
             )
 
     def test_classifies_source_install_and_origin(self) -> None:
@@ -251,11 +240,7 @@ class InspectPackTests(unittest.TestCase):
 
             rows = {
                 row.skill: row
-                for row in self._inspect(
-                    manifest,
-                    installed,
-                    baseline={"pack": {"alpha": "stale-digest"}},
-                )
+                for row in self._inspect(manifest, installed, baseline={"pack": {"alpha": "stale-digest"}})
             }
 
             self.assertEqual(rows["alpha"].source, "changed")
@@ -375,23 +360,11 @@ class CommandTests(unittest.TestCase):
                 patch.object(common, "console", Console(file=output, width=4096)),
             ):
                 code = skill_drift.main(
-                    [
-                        "--skill-config",
-                        str(config),
-                        "--skill-profile",
-                        "all",
-                        "--offline",
-                        "--no-upstream",
-                    ]
+                    ["--skill-config", str(config), "--skill-profile", "all", "--offline", "--no-upstream"]
                 )
 
             self.assertEqual(code, 1)
-            commands = dict(
-                re.findall(
-                    r"(\S+): install missing — fix with `([^`]+)`",
-                    output.getvalue(),
-                )
-            )
+            commands = dict(re.findall(r"(\S+): install missing — fix with `([^`]+)`", output.getvalue()))
             self.assertEqual(set(commands), {"core-skill", "extra-skill"})
             for pack in ("core", "extra"):
                 with self.subTest(pack=pack):
@@ -403,9 +376,7 @@ class CommandTests(unittest.TestCase):
                     plan = install_skills_mcps._build_install_plan(args, manifest)
                     assert plan is not None
                     selection = install_skills_mcps._resolve_pack_skills(
-                        manifest,
-                        list(plan.skill_packs),
-                        list(plan.skill_names),
+                        manifest, list(plan.skill_packs), list(plan.skill_names)
                     )
                     self.assertEqual(selection, {pack: [f"{pack}-skill"]})
                     self.assertEqual(manifest.source(pack), str((root / pack).resolve()))
@@ -457,11 +428,7 @@ class RemoteComparisonTests(unittest.TestCase):
             _write_skill(root / tree / "skills", "alpha", "upstream alpha\n")
             _write_skill(root / tree / "skills", "beta", "upstream beta\n")
         config = root / "packs.json"
-        _manifest(
-            config,
-            "./vendored/skills",
-            upstream={"repo": "owner/repo", "ref": "a" * 40, "path": "skills"},
-        )
+        _manifest(config, "./vendored/skills", upstream={"repo": "owner/repo", "ref": "a" * 40, "path": "skills"})
         return config
 
     def _check(
@@ -486,15 +453,7 @@ class RemoteComparisonTests(unittest.TestCase):
             patch.object(skill_drift, "CANONICAL_SKILL_ROOT", root / "uninstalled"),
             contextlib.redirect_stdout(stdout),
         ):
-            code = skill_drift.main(
-                [
-                    "--skill-config",
-                    str(config),
-                    "--no-installed",
-                    "--diff",
-                    "--json",
-                ]
-            )
+            code = skill_drift.main(["--skill-config", str(config), "--no-installed", "--diff", "--json"])
         return code, {row["skill"]: row for row in json.loads(stdout.getvalue())["skills"]}
 
     def test_first_party_pack_skips_upstream_without_hiding_remote_failures(self) -> None:
@@ -504,19 +463,11 @@ class RemoteComparisonTests(unittest.TestCase):
             _write_skill(root / "first-party", "gamma", "first-party source\n")
             payload = json.loads(config.read_text(encoding="utf-8"))
             payload["packs"].append(
-                {
-                    "name": "first-party",
-                    "source": "./first-party",
-                    "label": "first-party",
-                    "skills": ["gamma"],
-                }
+                {"name": "first-party", "source": "./first-party", "label": "first-party", "skills": ["gamma"]}
             )
             config.write_text(json.dumps(payload), encoding="utf-8")
 
-            for newest, expected_code, remote_status in (
-                ("b" * 40, 0, "ok"),
-                (None, 2, "unknown"),
-            ):
+            for newest, expected_code, remote_status in (("b" * 40, 0, "ok"), (None, 2, "unknown")):
                 with self.subTest(newest=newest):
                     code, rows = self._check(root, config, newest=newest)
                     self.assertEqual(code, expected_code)
@@ -708,14 +659,7 @@ class BaselineTests(unittest.TestCase):
             path = root / "skill-fingerprints.json"
             original = json.dumps({"version": 1, "packs": {"pack": {"source": "Owner/repo#v1.0.0", "skills": {}}}})
             path.write_text(original, encoding="utf-8")
-            argv = [
-                "--skill-config",
-                str(config),
-                "--offline",
-                "--no-upstream",
-                "--no-installed",
-                "--update-baseline",
-            ]
+            argv = ["--skill-config", str(config), "--offline", "--no-upstream", "--no-installed", "--update-baseline"]
 
             def update() -> int:
                 with (

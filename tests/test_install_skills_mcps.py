@@ -26,25 +26,14 @@ from agentic_env.stack_metadata import SKILLS_CLI_PACKAGE, STACK_VERSION_FLOORS
 class InstallSkillsMcpsTests(unittest.TestCase):
     def test_load_skill_pack_config_rejects_invalid_profiles_and_duplicates(self) -> None:
         invalid_profiles = {
-            "packs": [
-                {
-                    "name": "mattpocock",
-                    "source": "mattpocock/skills",
-                }
-            ],
+            "packs": [{"name": "mattpocock", "source": "mattpocock/skills"}],
             "profiles": {"default": ["missing"]},
         }
         invalid_duplicates = {
             "packs": [
-                {
-                    "name": "mattpocock",
-                    "source": "mattpocock/skills",
-                },
-                {
-                    "name": "mattpocock",
-                    "source": "other/source",
-                },
-            ],
+                {"name": "mattpocock", "source": "mattpocock/skills"},
+                {"name": "mattpocock", "source": "other/source"},
+            ]
         }
 
         # Upstream paths and local rename targets must stay inside their roots: the merge
@@ -95,10 +84,7 @@ class InstallSkillsMcpsTests(unittest.TestCase):
             pack_selection = install_skills_mcps._parse_skill_packs(
                 ["mattpocock", "dietrichgebert/ponytail", "missing"], manifest
             )
-            self.assertEqual(
-                pack_selection.selected,
-                ("mattpocock", "ponytail"),
-            )
+            self.assertEqual(pack_selection.selected, ("mattpocock", "ponytail"))
             self.assertEqual(pack_selection.unknown, ("missing",))
 
             agent_selection = install_skills_mcps._parse_skill_agents(["hermes,claude,ghost"])
@@ -147,12 +133,7 @@ class InstallSkillsMcpsTests(unittest.TestCase):
                 npx.chmod(0o755)
                 (root / "npm").symlink_to(npx)
                 with patch.dict(
-                    os.environ,
-                    {
-                        "PATH": temp,
-                        "SKILLS_TEST_VERSION": version,
-                        "SKILLS_TEST_STATUS": str(status),
-                    },
+                    os.environ, {"PATH": temp, "SKILLS_TEST_VERSION": version, "SKILLS_TEST_STATUS": str(status)}
                 ):
                     result = install_skills_mcps._install_skill_package("example/pack#v1", ["example"], ("claude",))
                 self.assertEqual(result, expected)
@@ -256,19 +237,12 @@ class InstallSkillsMcpsTests(unittest.TestCase):
         mock_install_skills: MagicMock,
         _mock_validate_remote_contract: MagicMock,
     ) -> None:
-        for argv in (
-            ["--skill-pack", "caveman", "--skill", "tdd"],
-            ["--skill", "tdd"],
-            ["--skills-dir", "skills"],
-        ):
+        for argv in (["--skill-pack", "caveman", "--skill", "tdd"], ["--skill", "tdd"], ["--skills-dir", "skills"]):
             with self.subTest(argv=argv):
                 self.assertEqual(install_skills_mcps.main([*argv, "--yes"]), 1)
                 mock_install_skills.assert_not_called()
 
-        self.assertEqual(
-            install_skills_mcps.main(["--skill-pack", "caveman,mattpocock", "--skill", "tdd", "--yes"]),
-            0,
-        )
+        self.assertEqual(install_skills_mcps.main(["--skill-pack", "caveman,mattpocock", "--skill", "tdd", "--yes"]), 0)
         mock_install_skills.assert_called_once()
 
     @patch("agentic_env.install_skills_mcps._validate_remote_contract", return_value=True)
@@ -348,24 +322,15 @@ class InstallSkillsMcpsTests(unittest.TestCase):
         )
         resolve = install_skills_mcps._resolve_pack_skills
 
-        self.assertEqual(
-            resolve(manifest, ["rostered", "open"], ["tdd"]),
-            {"rostered": ["tdd"], "open": ["tdd"]},
-        )
+        self.assertEqual(resolve(manifest, ["rostered", "open"], ["tdd"]), {"rostered": ["tdd"], "open": ["tdd"]})
         self.assertEqual(resolve(manifest, ["rostered"], ["absent"]), {})
-        self.assertEqual(
-            resolve(manifest, ["rostered", "open"], []),
-            {"rostered": ["tdd", "grilling"], "open": []},
-        )
+        self.assertEqual(resolve(manifest, ["rostered", "open"], []), {"rostered": ["tdd", "grilling"], "open": []})
 
     @patch("agentic_env.install_skills_mcps.choose", return_value=["caveman/", "caveman/caveman"])
     def test_picker_pack_row_overrides_individual_rows(self, _choose: MagicMock) -> None:
         manifest = install_skills_mcps.load_skill_manifest(install_skills_mcps.SKILL_PACK_CONFIG_PATH)
         assert manifest is not None
-        self.assertEqual(
-            install_skills_mcps._pick_skills(manifest, []),
-            {"caveman": ["caveman", "caveman-commit"]},
-        )
+        self.assertEqual(install_skills_mcps._pick_skills(manifest, []), {"caveman": ["caveman", "caveman-commit"]})
 
     def test_guided_skills_are_skipped_when_no_agent_is_picked(self) -> None:
         output, status = _run_in_pty(
@@ -400,10 +365,7 @@ class InstallSkillsMcpsTests(unittest.TestCase):
             self.assertEqual({path.name for path in destination.iterdir()}, {"writing-for-agents"})
             source = install_skills_mcps.SKILL_PACK_CONFIG_PATH.parent / "vendored/mattpocock/skills/writing-for-agents"
             for name in ("SKILL.md", "SKILL-MECHANICS.md"):
-                self.assertEqual(
-                    (destination / "writing-for-agents" / name).read_bytes(),
-                    (source / name).read_bytes(),
-                )
+                self.assertEqual((destination / "writing-for-agents" / name).read_bytes(), (source / name).read_bytes())
             self.assertNotIn(b"Select MCP tooling", output)
             self.assertNotIn(b"Install skills for which agents?", output)
 
@@ -414,10 +376,7 @@ class InstallSkillsMcpsTests(unittest.TestCase):
             select_custom = (b"Install skills where?", b"\x1b[B\r")
             for steps, expected in (
                 ([select_skills, (b"Install skills where?", b"\x03")], 130),
-                (
-                    [select_skills, select_custom, (b"Skills directory (exact folder)", b"\x03")],
-                    130,
-                ),
+                ([select_skills, select_custom, (b"Skills directory (exact folder)", b"\x03")], 130),
                 (
                     [
                         select_skills,
@@ -554,10 +513,7 @@ class InstallSkillsMcpsTests(unittest.TestCase):
                     (Path(manifest.source("mattpocock")) / skill / "SKILL.md").read_bytes(),
                 )
             self.assertFalse((destination / "missing").exists())
-            self.assertEqual(
-                {path.name for path in destination.iterdir()},
-                {"notes.txt", "tdd", "writing-for-agents"},
-            )
+            self.assertEqual({path.name for path in destination.iterdir()}, {"notes.txt", "tdd", "writing-for-agents"})
 
     def test_directory_install_fetches_pinned_remote_packs_without_npm(self) -> None:
         manifest = install_skills_mcps.load_skill_manifest(install_skills_mcps.SKILL_PACK_CONFIG_PATH)
@@ -578,16 +534,12 @@ class InstallSkillsMcpsTests(unittest.TestCase):
                 return tree
 
             destination = Path(temp) / "skills"
-            with (
-                patch.dict(os.environ, {"PATH": ""}),
-                patch.object(skill_drift, "fetch_tree", side_effect=fetch),
-            ):
+            with patch.dict(os.environ, {"PATH": ""}), patch.object(skill_drift, "fetch_tree", side_effect=fetch):
                 self.assertTrue(install(manifest, selection, destination))
             self.assertEqual(fetched, [(upstream.repo, upstream.ref, False)])
             self.assertEqual({path.name for path in destination.iterdir()}, {"tdd", "caveman", "caveman-commit"})
             self.assertEqual(
-                (destination / "caveman-commit" / "SKILL.md").read_text(encoding="utf-8"),
-                "caveman-commit",
+                (destination / "caveman-commit" / "SKILL.md").read_text(encoding="utf-8"), "caveman-commit"
             )
 
             failed = Path(temp) / "failed"
@@ -632,13 +584,7 @@ class InstallSkillsMcpsTests(unittest.TestCase):
 
         assert_replays(manifest, {"caveman": ["caveman"]}, ("claude",), False, True)
         assert_replays(manifest, {}, ("claude",), True, True)
-        assert_replays(
-            manifest,
-            {"mattpocock": ["tdd"]},
-            Path("/tmp/another project's skills"),
-            False,
-            False,
-        )
+        assert_replays(manifest, {"mattpocock": ["tdd"]}, Path("/tmp/another project's skills"), False, False)
         with_rules = replay(manifest, {}, ("claude",), False, True, True)
         assert with_rules is not None
         rules_plan = install_skills_mcps._build_install_plan(
@@ -770,10 +716,7 @@ class ConvergeTests(unittest.TestCase):
         with (
             choose,
             patch.object(
-                install_skills_mcps,
-                "_install_skills",
-                return_value=True,
-                side_effect=install_effect,
+                install_skills_mcps, "_install_skills", return_value=True, side_effect=install_effect
             ) as install,
         ):
             status = install_skills_mcps._converge(self.manifest, plan, prompt=prompt)
@@ -961,11 +904,7 @@ with patch.object(m, "_install_codebase_memory", **trip), \\
 
 
 def _run_in_pty(
-    code: str,
-    steps: list[tuple[bytes, bytes]],
-    timeout: float = 30,
-    *,
-    argv: list[str] | None = None,
+    code: str, steps: list[tuple[bytes, bytes]], timeout: float = 30, *, argv: list[str] | None = None
 ) -> tuple[bytes, int]:
     """Exec `python -c code` on a pseudo-terminal; for each (expect, send) wait
     until `expect` was printed, then type `send`. Returns (raw output, exit code)."""

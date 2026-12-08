@@ -112,14 +112,12 @@ memory:
             )
             with patch("agentic_env.configure_agent_mcps.HERMES_CONFIG_PATH", path):
                 assert configure_agent_mcps.configure_hermes(
-                    [configure_agent_mcps.MCP_SERVERS["agentmemory"]],
-                    dry_run=False,
+                    [configure_agent_mcps.MCP_SERVERS["agentmemory"]], dry_run=False
                 )
             parsed = yaml.safe_load(path.read_text(encoding="utf-8"))
             self.assertEqual(parsed["mcp_servers"]["agentmemory"]["command"], "npx")
             self.assertEqual(
-                parsed["mcp_servers"]["agentmemory"]["args"],
-                ["-y", f"@agentmemory/mcp@{AGENTMEMORY_VERSION}"],
+                parsed["mcp_servers"]["agentmemory"]["args"], ["-y", f"@agentmemory/mcp@{AGENTMEMORY_VERSION}"]
             )
             self.assertEqual(parsed["memory"]["provider"], "agentmemory")
 
@@ -200,10 +198,7 @@ memory:
             omp = Path(temp_dir) / "omp.json"
             with (
                 patch("agentic_env.configure_agent_mcps.HERMES_CONFIG_PATH", hermes),
-                patch(
-                    "agentic_env.configure_agent_mcps.OMP_MCP_PATHS",
-                    (omp,),
-                ),
+                patch("agentic_env.configure_agent_mcps.OMP_MCP_PATHS", (omp,)),
             ):
                 for configure, path in (
                     (configure_agent_mcps.configure_hermes, hermes),
@@ -221,11 +216,7 @@ memory:
         server = configure_agent_mcps.MCP_SERVERS["agentmemory"]
         data = {
             "mcp_servers": {
-                "agentmemory": {
-                    "command": "npx",
-                    "args": list(server.args),
-                    "env": {"USER_OPTION": "keep"},
-                },
+                "agentmemory": {"command": "npx", "args": list(server.args), "env": {"USER_OPTION": "keep"}}
             },
             "memory": {"provider": "agentmemory"},
         }
@@ -290,16 +281,12 @@ known_plugin_toolsets:
             )
             with patch("agentic_env.configure_agent_mcps.HERMES_CONFIG_PATH", path):
                 assert configure_agent_mcps.configure_hermes(
-                    [configure_agent_mcps.MCP_SERVERS["agentmemory"]],
-                    dry_run=False,
+                    [configure_agent_mcps.MCP_SERVERS["agentmemory"]], dry_run=False
                 )
 
             parsed = yaml.safe_load(path.read_text(encoding="utf-8"))
             self.assertEqual(parsed["toolsets"], ["hermes-cli", "terminal"])
-            self.assertEqual(
-                parsed["platform_toolsets"],
-                {"darwin": ["browser"], "linux": ["shell"]},
-            )
+            self.assertEqual(parsed["platform_toolsets"], {"darwin": ["browser"], "linux": ["shell"]})
             self.assertEqual(
                 parsed["mcp_servers"]["user-owned"],
                 {
@@ -315,8 +302,7 @@ known_plugin_toolsets:
                 },
             )
             self.assertEqual(
-                parsed["mcp_servers"]["agentmemory"]["args"],
-                ["-y", f"@agentmemory/mcp@{AGENTMEMORY_VERSION}"],
+                parsed["mcp_servers"]["agentmemory"]["args"], ["-y", f"@agentmemory/mcp@{AGENTMEMORY_VERSION}"]
             )
             self.assertEqual(parsed["discord"]["allowed_channels"], ["guild:channel"])
             self.assertEqual(parsed["display"]["hidden_tools"], ["terminal"])
@@ -334,8 +320,7 @@ known_plugin_toolsets:
                 with patch("agentic_env.configure_agent_mcps.HERMES_CONFIG_PATH", path):
                     self.assertFalse(
                         configure_agent_mcps.configure_hermes(
-                            [configure_agent_mcps.MCP_SERVERS["codebase-memory-mcp"]],
-                            dry_run=False,
+                            [configure_agent_mcps.MCP_SERVERS["codebase-memory-mcp"]], dry_run=False
                         )
                     )
                 self.assertEqual(path.read_text(encoding="utf-8"), original)
@@ -356,21 +341,12 @@ known_plugin_toolsets:
                 ),
                 encoding="utf-8",
             )
-            with patch(
-                "agentic_env.configure_agent_mcps.OMP_MCP_PATHS",
-                (path,),
-            ):
+            with patch("agentic_env.configure_agent_mcps.OMP_MCP_PATHS", (path,)):
                 assert configure_agent_mcps.configure_omp(
-                    [configure_agent_mcps.MCP_SERVERS["codebase-memory-mcp"]],
-                    dry_run=False,
+                    [configure_agent_mcps.MCP_SERVERS["codebase-memory-mcp"]], dry_run=False
                 )
             parsed = json.loads(path.read_text(encoding="utf-8"))
-            self.assertEqual(
-                parsed["mcpServers"],
-                {
-                    "user-owned": {"command": "keep-me"},
-                },
-            )
+            self.assertEqual(parsed["mcpServers"], {"user-owned": {"command": "keep-me"}})
 
     def test_configure_omp_writes_no_stack_server_and_disables_their_names(self) -> None:
         for existing, expected_disabled in (
@@ -383,13 +359,9 @@ known_plugin_toolsets:
             with tempfile.TemporaryDirectory() as temp_dir:
                 path = Path(temp_dir) / "mcp.json"
                 path.write_text(json.dumps(existing), encoding="utf-8")
-                with patch(
-                    "agentic_env.configure_agent_mcps.OMP_MCP_PATHS",
-                    (path,),
-                ):
+                with patch("agentic_env.configure_agent_mcps.OMP_MCP_PATHS", (path,)):
                     assert configure_agent_mcps.configure_omp(
-                        list(configure_agent_mcps.MCP_SERVERS.values()),
-                        dry_run=False,
+                        list(configure_agent_mcps.MCP_SERVERS.values()), dry_run=False
                     )
                 parsed = json.loads(path.read_text(encoding="utf-8"))
                 self.assertEqual(parsed["mcpServers"], {})
@@ -404,20 +376,14 @@ known_plugin_toolsets:
                 (hooks / name).write_text("// hook\n", encoding="utf-8")
             config_path = Path(temp_dir) / "config.yml"
             with (
-                patch(
-                    "agentic_env.configure_agent_mcps.OMP_AGENT_CONFIG_PATH",
-                    config_path,
-                ),
+                patch("agentic_env.configure_agent_mcps.OMP_AGENT_CONFIG_PATH", config_path),
                 patch.dict("os.environ", {"AGENTIC_ENV_ROOT": str(checkout)}),
             ):
                 assert configure_agent_mcps.converge_omp_agent_config(dry_run=False)
             text = config_path.read_text(encoding="utf-8")
             seeded = yaml.safe_load(text)
             self.assertEqual(configure_agent_mcps.omp_config_drift(seeded), [])
-            self.assertEqual(
-                seeded["extensions"],
-                [str(hooks / name) for name in configure_agent_mcps.OMP_HOOK_FILES],
-            )
+            self.assertEqual(seeded["extensions"], [str(hooks / name) for name in configure_agent_mcps.OMP_HOOK_FILES])
 
     def test_converge_omp_agent_config_finds_hooks_from_checkout_cwd(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -558,14 +524,9 @@ known_plugin_toolsets:
     def test_install_skills_omits_excluded_servers_on_omp(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir) / "skills"
-            with patch(
-                "agentic_env.configure_agent_mcps.OMP_SKILL_ROOTS",
-                (root,),
-            ):
+            with patch("agentic_env.configure_agent_mcps.OMP_SKILL_ROOTS", (root,)):
                 assert configure_agent_mcps.install_skills(
-                    ["omp"],
-                    ["codebase-memory-mcp", "agentmemory"],
-                    dry_run=False,
+                    ["omp"], ["codebase-memory-mcp", "agentmemory"], dry_run=False
                 )
 
             self.assertFalse(root.exists())
@@ -575,14 +536,10 @@ known_plugin_toolsets:
             path = Path(temp_dir) / "mcp.json"
             original = "[]"
             path.write_text(original, encoding="utf-8")
-            with patch(
-                "agentic_env.configure_agent_mcps.OMP_MCP_PATHS",
-                (path,),
-            ):
+            with patch("agentic_env.configure_agent_mcps.OMP_MCP_PATHS", (path,)):
                 self.assertFalse(
                     configure_agent_mcps.configure_omp(
-                        [configure_agent_mcps.MCP_SERVERS["codebase-memory-mcp"]],
-                        dry_run=False,
+                        [configure_agent_mcps.MCP_SERVERS["codebase-memory-mcp"]], dry_run=False
                     )
                 )
             self.assertEqual(path.read_text(encoding="utf-8"), original)

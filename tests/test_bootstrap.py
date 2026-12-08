@@ -26,11 +26,7 @@ class BootstrapTests(unittest.TestCase):
     @patch("agentic_env.bootstrap.stack_doctor.main", return_value=0)
     @patch("agentic_env.bootstrap.configure_agent_mcps.main")
     def test_default_bootstrap_runs_all_phases_in_order(
-        self,
-        configure_main: MagicMock,
-        doctor_main: MagicMock,
-        skills_main: MagicMock,
-        agents_main: MagicMock,
+        self, configure_main: MagicMock, doctor_main: MagicMock, skills_main: MagicMock, agents_main: MagicMock
     ) -> None:
         agents_main.return_value = 0
         skills_main.return_value = 0
@@ -96,11 +92,7 @@ class BootstrapTests(unittest.TestCase):
     @patch("agentic_env.bootstrap.stack_doctor.main", return_value=0)
     @patch("agentic_env.bootstrap.configure_agent_mcps.main")
     def test_dry_run_does_not_execute_phases(
-        self,
-        configure_main: MagicMock,
-        doctor_main: MagicMock,
-        skills_main: MagicMock,
-        agents_main: MagicMock,
+        self, configure_main: MagicMock, doctor_main: MagicMock, skills_main: MagicMock, agents_main: MagicMock
     ) -> None:
         result = bootstrap.main(["--dry-run"])
 
@@ -114,17 +106,9 @@ class BootstrapTests(unittest.TestCase):
     @patch("agentic_env.bootstrap.stack_doctor.main", return_value=0)
     @patch("agentic_env.bootstrap.configure_agent_mcps.main")
     def test_rejects_invalid_bootstrap_selection(
-        self,
-        configure_main: MagicMock,
-        doctor_main: MagicMock,
-        skills_main: MagicMock,
-        agents_main: MagicMock,
+        self, configure_main: MagicMock, doctor_main: MagicMock, skills_main: MagicMock, agents_main: MagicMock
     ) -> None:
-        for argv in (
-            ["--skill-agent", "bad-agent"],
-            ["--server", "not-a-server"],
-            ["--skill-profile", ""],
-        ):
+        for argv in (["--skill-agent", "bad-agent"], ["--server", "not-a-server"], ["--skill-profile", ""]):
             with self.subTest(argv=argv):
                 self.assertEqual(bootstrap.main(argv), 1)
                 agents_main.assert_not_called()
@@ -136,11 +120,7 @@ class BootstrapTests(unittest.TestCase):
     @patch("agentic_env.bootstrap.stack_doctor.main", return_value=0)
     @patch("agentic_env.bootstrap.configure_agent_mcps.main")
     def test_skip_install_agents_omits_phase(
-        self,
-        configure_main: MagicMock,
-        doctor_main: MagicMock,
-        skills_main: MagicMock,
-        agents_main: MagicMock,
+        self, configure_main: MagicMock, doctor_main: MagicMock, skills_main: MagicMock, agents_main: MagicMock
     ) -> None:
         agents_main.return_value = 0
         skills_main.return_value = 0
@@ -158,11 +138,7 @@ class BootstrapTests(unittest.TestCase):
     @patch("agentic_env.bootstrap.stack_doctor.main", return_value=0)
     @patch("agentic_env.bootstrap.configure_agent_mcps.main")
     def test_skip_install_skills_and_configure_omit_those_phases(
-        self,
-        configure_main: MagicMock,
-        doctor_main: MagicMock,
-        skills_main: MagicMock,
-        agents_main: MagicMock,
+        self, configure_main: MagicMock, doctor_main: MagicMock, skills_main: MagicMock, agents_main: MagicMock
     ) -> None:
         agents_main.return_value = 0
 
@@ -174,14 +150,7 @@ class BootstrapTests(unittest.TestCase):
         configure_main.assert_not_called()
 
     def test_no_phases_selected_is_noop_success(self) -> None:
-        result = bootstrap.main(
-            [
-                "--skip-install-agents",
-                "--skip-install-skills",
-                "--skip-configure",
-                "--skip-doctor",
-            ]
-        )
+        result = bootstrap.main(["--skip-install-agents", "--skip-install-skills", "--skip-configure", "--skip-doctor"])
 
         self.assertEqual(result, 0)
 
@@ -197,11 +166,7 @@ class BootstrapTests(unittest.TestCase):
     @patch("agentic_env.bootstrap.stack_doctor.main")
     @patch("agentic_env.bootstrap.configure_agent_mcps.main")
     def test_json_dry_run_plans_phases_and_explains_skips(
-        self,
-        configure_main: MagicMock,
-        doctor_main: MagicMock,
-        skills_main: MagicMock,
-        agents_main: MagicMock,
+        self, configure_main: MagicMock, doctor_main: MagicMock, skills_main: MagicMock, agents_main: MagicMock
     ) -> None:
         code, summary, stderr = _run_json(["--dry-run", "--skip-doctor"])
 
@@ -243,11 +208,7 @@ class BootstrapTests(unittest.TestCase):
     @patch("agentic_env.bootstrap.stack_doctor.main")
     @patch("agentic_env.bootstrap.configure_agent_mcps.main")
     def test_json_reports_failures_and_skips_and_keeps_running_later_phases(
-        self,
-        configure_main: MagicMock,
-        doctor_main: MagicMock,
-        _skills_main: MagicMock,
-        _agents_main: MagicMock,
+        self, configure_main: MagicMock, doctor_main: MagicMock, _skills_main: MagicMock, _agents_main: MagicMock
     ) -> None:
         def noisy_doctor(_argv: list[str]) -> int:
             print("doctor progress")

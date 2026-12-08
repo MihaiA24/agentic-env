@@ -111,7 +111,4 @@ class ReviewLoopReviewerTests(unittest.TestCase):
             self.assertIsNone(reviewers[2]["review_file"])
             self.assertIn("upstream disconnected", reviewers[2]["error"])
             self.assertNotEqual(reviewers[0]["review_file"], reviewers[1]["review_file"])
-            self.assertIn(
-                {"requested": "fixture/alias", "returned": "fixture/one"},
-                summary["substitutions"],
-            )
+            self.assertIn({"requested": "fixture/alias", "returned": "fixture/one"}, summary["substitutions"])

@@ -148,8 +148,7 @@ def _text_files(root: Path) -> list[tuple[Path, str]]:
 class VendoredAdaptationTests(unittest.TestCase):
     def test_no_unresolved_merge_conflicts(self) -> None:
         self.assertEqual(
-            [str(path.relative_to(ROOT)) for path, text in _text_files(VENDORED) if CONFLICT_MARKER.search(text)],
-            [],
+            [str(path.relative_to(ROOT)) for path, text in _text_files(VENDORED) if CONFLICT_MARKER.search(text)], []
         )
 
     def test_upstream_conventions_stay_translated(self) -> None:

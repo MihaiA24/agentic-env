@@ -142,11 +142,7 @@ class InstallOmpReleaseTests(unittest.TestCase):
         for patcher in (
             patch.object(install_agents, "OMP_RELEASES_URL", self.base),
             patch.dict(
-                os.environ,
-                {
-                    "PI_INSTALL_DIR": str(self.bin),
-                    "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}",
-                },
+                os.environ, {"PI_INSTALL_DIR": str(self.bin), "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}"}
             ),
         ):
             patcher.start()
@@ -210,10 +206,7 @@ class InstallOmpReleaseTests(unittest.TestCase):
                 destination = self.bin.parent / f"fresh-{number}"
                 with patch.dict(
                     os.environ,
-                    {
-                        "PI_INSTALL_DIR": str(destination),
-                        "PATH": f"{destination}{os.pathsep}{os.environ['PATH']}",
-                    },
+                    {"PI_INSTALL_DIR": str(destination), "PATH": f"{destination}{os.pathsep}{os.environ['PATH']}"},
                 ):
                     self.assertTrue(install_agents._install_omp_release())
                 self.assertEqual((destination / "omp").read_bytes(), binary)

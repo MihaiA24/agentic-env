@@ -47,7 +47,7 @@ class MergeTests(unittest.TestCase):
                                 "local-only",
                             ],
                         }
-                    ],
+                    ]
                 }
             ),
             encoding="utf-8",

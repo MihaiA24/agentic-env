@@ -117,10 +117,7 @@ def choose(prompt: str, options: Sequence[Option | str]) -> list[str]:
         questionary.Separator(f"── {option} ──")
         if isinstance(option, str)
         else questionary.Choice(
-            option.label,
-            value=option.value,
-            checked=option.checked,
-            description=option.description,
+            option.label, value=option.value, checked=option.checked, description=option.description
         )
         for option in options
     ]

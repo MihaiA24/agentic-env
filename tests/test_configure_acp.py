@@ -24,12 +24,7 @@ class ConfigureAcpTests(unittest.TestCase):
         self.omp.chmod(0o755)
         self.t3_home = self.root / "custom-t3"
         environment = patch.dict(
-            os.environ,
-            {
-                "HOME": str(self.home),
-                "T3CODE_HOME": str(self.t3_home),
-                "PATH": str(self.omp.parent),
-            },
+            os.environ, {"HOME": str(self.home), "T3CODE_HOME": str(self.t3_home), "PATH": str(self.omp.parent)}
         )
         environment.start()
         self.addCleanup(environment.stop)
@@ -46,18 +41,10 @@ class ConfigureAcpTests(unittest.TestCase):
     def test_native_merge_preserves_settings_and_matching_entry_bytes(self) -> None:
         originals = {
             self.pycharm: self.write_json(
-                self.pycharm,
-                {
-                    "theme": "dark",
-                    "agent_servers": {"Other": {"command": "keep"}},
-                },
+                self.pycharm, {"theme": "dark", "agent_servers": {"Other": {"command": "keep"}}}
             ),
             self.t3: self.write_json(
-                self.t3,
-                {
-                    "editor": {"fontSize": 16},
-                    "providerInstances": {"other": {"driver": "keep"}},
-                },
+                self.t3, {"editor": {"fontSize": 16}, "providerInstances": {"other": {"driver": "keep"}}}
             ),
         }
         self.assertEqual(configure_acp.main(self.clients), 0)
@@ -73,10 +60,7 @@ class ConfigureAcpTests(unittest.TestCase):
         t3_entry = t3["providerInstances"]["acpRegistry_omp"]
         t3_entry["userOption"] = "keep"
         t3_entry["config"]["env"] = {"USER_OPTION": "keep"}
-        matching = {
-            self.pycharm: self.write_json(self.pycharm, pycharm),
-            self.t3: self.write_json(self.t3, t3),
-        }
+        matching = {self.pycharm: self.write_json(self.pycharm, pycharm), self.t3: self.write_json(self.t3, t3)}
         for dry_run in ([], ["--dry-run"]):
             self.assertEqual(configure_acp.main(self.clients + dry_run), 0)
             for path, content in matching.items():
@@ -103,12 +87,7 @@ class ConfigureAcpTests(unittest.TestCase):
     def test_malformed_selected_config_prevents_other_client_write(self) -> None:
         original = self.write_json(self.pycharm, {"userSetting": "keep"})
         self.t3.parent.mkdir(parents=True)
-        for malformed in (
-            "{",
-            "[]",
-            '{"providerInstances": null}',
-            '{"providerInstances": {"acpRegistry_omp": null}}',
-        ):
+        for malformed in ("{", "[]", '{"providerInstances": null}', '{"providerInstances": {"acpRegistry_omp": null}}'):
             with self.subTest(malformed=malformed):
                 self.t3.write_text(malformed, encoding="utf-8")
                 for dry_run in ([], ["--dry-run"]):
@@ -122,32 +101,14 @@ class ConfigureAcpTests(unittest.TestCase):
     def test_dry_run_creates_nothing_and_export_uses_exact_directory(self) -> None:
         destination = self.root / "exports" / "chosen"
         self.assertEqual(configure_acp.main(self.clients + ["--dry-run"]), 0)
-        self.assertEqual(
-            configure_acp.main(
-                self.clients
-                + [
-                    "--output-dir",
-                    str(destination),
-                    "--dry-run",
-                ]
-            ),
-            0,
-        )
+        self.assertEqual(configure_acp.main(self.clients + ["--output-dir", str(destination), "--dry-run"]), 0)
         self.assertFalse(self.pycharm.parent.exists())
         self.assertFalse(self.t3_home.exists())
         self.assertFalse(destination.parent.exists())
 
         self.assertEqual(
             configure_acp.main(
-                self.clients
-                + [
-                    "--client",
-                    "pycharm",
-                    "--output-dir",
-                    str(destination),
-                    "--omp",
-                    str(self.omp),
-                ]
+                self.clients + ["--client", "pycharm", "--output-dir", str(destination), "--omp", str(self.omp)]
             ),
             0,
         )
@@ -170,17 +131,7 @@ class ConfigureAcpTests(unittest.TestCase):
                 else:
                     collision.write_bytes(b"user-owned contents\n")
                 for dry_run in ([], ["--dry-run"]):
-                    self.assertEqual(
-                        configure_acp.main(
-                            self.clients
-                            + [
-                                "--output-dir",
-                                str(destination),
-                                *dry_run,
-                            ]
-                        ),
-                        1,
-                    )
+                    self.assertEqual(configure_acp.main(self.clients + ["--output-dir", str(destination), *dry_run]), 1)
                     self.assertFalse((destination / "pycharm.json").exists())
                     self.assertEqual([path.name for path in destination.iterdir()], ["t3code.json"])
                     if symlink:
@@ -201,17 +152,7 @@ class ConfigureAcpTests(unittest.TestCase):
             return open_path(path, mode, *args, **kwargs)
 
         with patch.object(Path, "open", new=create_competing_file):
-            self.assertEqual(
-                configure_acp.main(
-                    [
-                        "--client",
-                        "pycharm",
-                        "--output-dir",
-                        str(destination),
-                    ]
-                ),
-                1,
-            )
+            self.assertEqual(configure_acp.main(["--client", "pycharm", "--output-dir", str(destination)]), 1)
         self.assertEqual(collision.read_bytes(), b"created by another process\n")
         self.assertEqual([path.name for path in destination.iterdir()], ["pycharm.json"])
 
@@ -279,16 +220,7 @@ class ConfigureAcpTests(unittest.TestCase):
         destination = self.root / "exports"
         self.assertEqual(configure_acp.main(self.clients + ["--omp", "missing-omp"]), 1)
         self.assertEqual(
-            configure_acp.main(
-                self.clients
-                + [
-                    "--output-dir",
-                    str(destination),
-                    "--omp",
-                    "missing-omp",
-                ]
-            ),
-            1,
+            configure_acp.main(self.clients + ["--output-dir", str(destination), "--omp", "missing-omp"]), 1
         )
         self.assertFalse(self.pycharm.parent.exists())
         self.assertFalse(self.t3_home.exists())

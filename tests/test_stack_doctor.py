@@ -53,10 +53,7 @@ class _Host:
         for path in self.mcp_paths:
             path.parent.mkdir(parents=True, exist_ok=True)
             self.write_mcp(path, gated=True)
-        self.agent_config.write_text(
-            configure_agent_mcps._omp_agent_config_text(hooks),
-            encoding="utf-8",
-        )
+        self.agent_config.write_text(configure_agent_mcps._omp_agent_config_text(hooks), encoding="utf-8")
         self.claude_json.write_text(json.dumps({"mcpServers": {}}), encoding="utf-8")
         self.hermes_config.parent.mkdir(parents=True)
         self.hermes_config.write_text(
@@ -70,11 +67,7 @@ class _Host:
 
     @staticmethod
     def write_mcp(
-        path: Path,
-        *,
-        gated: bool,
-        extra: dict[str, object] | None = None,
-        disabled: list[str] | None = None,
+        path: Path, *, gated: bool, extra: dict[str, object] | None = None, disabled: list[str] | None = None
     ) -> None:
         if disabled is None:
             disabled = ["node_repl", *configure_agent_mcps.OMP_EXCLUDED_SERVERS] if gated else []
@@ -224,8 +217,7 @@ class StackDoctorTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             host = _Host(Path(temp_dir))
             host.claude_json.write_text(
-                json.dumps({"mcpServers": {"lean-ctx": {"command": "lean-ctx"}}}),
-                encoding="utf-8",
+                json.dumps({"mcpServers": {"lean-ctx": {"command": "lean-ctx"}}}), encoding="utf-8"
             )
             code, output = _run(host)
         self.assertEqual(code, 1)
@@ -235,11 +227,7 @@ class StackDoctorTests(unittest.TestCase):
     def test_node_repl_builtin_must_be_gated(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             host = _Host(Path(temp_dir))
-            host.write_mcp(
-                host.mcp_paths[0],
-                gated=True,
-                disabled=list(configure_agent_mcps.OMP_EXCLUDED_SERVERS),
-            )
+            host.write_mcp(host.mcp_paths[0], gated=True, disabled=list(configure_agent_mcps.OMP_EXCLUDED_SERVERS))
             code, output = _run(host)
         self.assertEqual(code, 1)
         self.assertIn("node_repl gated", output)
@@ -320,8 +308,7 @@ class StackDoctorTests(unittest.TestCase):
             self.assertEqual(host.agent_config.read_text(encoding="utf-8"), original)
 
             host.agent_config.write_text(
-                original.replace("skills:\n", "skills:\n  enableAgentsUser: true\n"),
-                encoding="utf-8",
+                original.replace("skills:\n", "skills:\n  enableAgentsUser: true\n"), encoding="utf-8"
             )
             code, _ = _run(host)
             self.assertEqual(code, 0)
@@ -333,36 +320,16 @@ class StackDoctorTests(unittest.TestCase):
             cases = (
                 (
                     template.replace(
-                        "  enableAgentsUser: true\n",
-                        "  enableAgentsUser: false # enableAgentsUser: true\n",
+                        "  enableAgentsUser: true\n", "  enableAgentsUser: false # enableAgentsUser: true\n"
                     ),
                     1,
                 ),
+                (template.replace("  enableAgentsUser: true\n", "  nested:\n    enableAgentsUser: true\n"), 1),
+                (template.replace("  enableAgentsUser: true\n", "  enableAgentsUser: 1\n"), 1),
+                (template.replace("  backend: mnemopi\n", '  backend: "mnemopi" # configured backend\n'), 0),
                 (
                     template.replace(
-                        "  enableAgentsUser: true\n",
-                        "  nested:\n    enableAgentsUser: true\n",
-                    ),
-                    1,
-                ),
-                (
-                    template.replace(
-                        "  enableAgentsUser: true\n",
-                        "  enableAgentsUser: 1\n",
-                    ),
-                    1,
-                ),
-                (
-                    template.replace(
-                        "  backend: mnemopi\n",
-                        '  backend: "mnemopi" # configured backend\n',
-                    ),
-                    0,
-                ),
-                (
-                    template.replace(
-                        "  enableAgentsUser: true\n",
-                        "  enableAgentsUser: true # configured skill root\n",
+                        "  enableAgentsUser: true\n", "  enableAgentsUser: true # configured skill root\n"
                     ),
                     0,
                 ),

@@ -40,15 +40,7 @@ async def smoke(command: str, live: bool) -> None:
                 request_id = sequence
                 stdin.write(
                     (
-                        json.dumps(
-                            {
-                                "jsonrpc": "2.0",
-                                "id": request_id,
-                                "method": method,
-                                "params": params,
-                            }
-                        )
-                        + "\n"
+                        json.dumps({"jsonrpc": "2.0", "id": request_id, "method": method, "params": params}) + "\n"
                     ).encode()
                 )
                 await stdin.drain()

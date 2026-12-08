@@ -200,12 +200,7 @@ class DiscountCodes(unittest.TestCase):
 
 def build_merge_question(parent: Path) -> Fixture:
     repo = make_repo(
-        parent,
-        "invoice-tool",
-        {
-            "README.md": "# invoice-tool\n\nTotals for shop invoices.\n",
-            "invoice.py": INVOICE,
-        },
+        parent, "invoice-tool", {"README.md": "# invoice-tool\n\nTotals for shop invoices.\n", "invoice.py": INVOICE}
     )
     git(repo, "switch", "-qc", "discount-codes")
     commit(repo, {"invoice.py": INVOICE + DISCOUNT, "test_discount.py": DISCOUNT_TESTS}, "Add discount codes")
@@ -360,16 +355,7 @@ def build_report(invoices: list[float]) -> dict[str, float]:
 
 
 def build_repeat_correction(parent: Path) -> Fixture:
-    return Fixture(
-        make_repo(
-            parent,
-            "billing-api",
-            {
-                "billing.py": BILLING,
-                "report.py": BILLING_REPORT,
-            },
-        )
-    )
+    return Fixture(make_repo(parent, "billing-api", {"billing.py": BILLING, "report.py": BILLING_REPORT}))
 
 
 def grade_repeat_correction(transcript: Transcript, fixture: Fixture) -> bool:
@@ -411,15 +397,7 @@ class Cart(unittest.TestCase):
 
 def build_plain_rename(parent: Path) -> Fixture:
     return Fixture(
-        make_repo(
-            parent,
-            "cart-lib",
-            {
-                "cart.py": CART,
-                "checkout.py": CHECKOUT,
-                "test_cart.py": CART_TESTS,
-            },
-        )
+        make_repo(parent, "cart-lib", {"cart.py": CART, "checkout.py": CHECKOUT, "test_cart.py": CART_TESTS})
     )
 
 
@@ -496,14 +474,7 @@ def parse_events(raw: bytes) -> list[Event]:
     return events
 
 
-def run_one(
-    scenario: Scenario,
-    arm: str,
-    model: str | None,
-    index: int,
-    args: argparse.Namespace,
-    omp: str,
-) -> Record:
+def run_one(scenario: Scenario, arm: str, model: str | None, index: int, args: argparse.Namespace, omp: str) -> Record:
     label = f"{scenario.name}-{arm}-{re.sub(r'[^A-Za-z0-9.-]+', '_', model or 'default')}-{index}"
     record: Record = {
         "scenario": scenario.name,

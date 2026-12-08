@@ -32,8 +32,7 @@ class CleanAcceptanceTests(unittest.TestCase):
             host_home = root / "host"
             host_home.mkdir()
             (host_home / ".gitconfig").write_text(
-                "[http]\nversion = HTTP/2\n[agentic]\nhost-only = true\n",
-                encoding="utf-8",
+                "[http]\nversion = HTTP/2\n[agentic]\nhost-only = true\n", encoding="utf-8"
             )
             smoke_home = root / "isolated"
             env = {
@@ -104,8 +103,7 @@ class CleanAcceptanceTests(unittest.TestCase):
             checkout.mkdir()
             shutil.copyfile(WRAPPER, checkout / WRAPPER.name)
             (checkout / "docker-smoke-test.sh").write_text(
-                f"exec {shlex.quote(sys.executable)} {shlex.quote(str(checkout / 'probe.py'))}\n",
-                encoding="utf-8",
+                f"exec {shlex.quote(sys.executable)} {shlex.quote(str(checkout / 'probe.py'))}\n", encoding="utf-8"
             )
             (checkout / "probe.py").write_text(
                 "import json, os\n"
@@ -285,9 +283,5 @@ class ChecksOnlyTests(unittest.TestCase):
                         check=False,
                         timeout=20,
                     )
-                    self.assertEqual(
-                        result.returncode,
-                        0 if drift_exit == "0" else 1,
-                        result.stdout + result.stderr,
-                    )
+                    self.assertEqual(result.returncode, 0 if drift_exit == "0" else 1, result.stdout + result.stderr)
                     self.assertFalse((home / "update-marker").exists())

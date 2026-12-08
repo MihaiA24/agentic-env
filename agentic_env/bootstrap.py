@@ -105,11 +105,7 @@ def _parse(argv: list[str] | None = None) -> argparse.Namespace:
             "installing every CLI and converging the skills."
         ),
     )
-    mode.add_argument(
-        "--yes",
-        action="store_true",
-        help="Never prompt: roster skills this host lacks are not offered.",
-    )
+    mode.add_argument("--yes", action="store_true", help="Never prompt: roster skills this host lacks are not offered.")
     parser.add_argument("--dry-run", action="store_true", help="Show the commands that would run and exit.")
     parser.add_argument("--verbose", action="store_true", help="Show full command output")
     parser.add_argument(
@@ -156,19 +152,12 @@ def _bootstrap_plan(args: argparse.Namespace) -> list[BootstrapPhase] | None:
     if config_servers is None:
         return None
 
-    config_agents = _normalize_values(
-        args.agent,
-        allowed=_DEFAULT_CONFIG_AGENTS,
-        label="agent",
-    )
+    config_agents = _normalize_values(args.agent, allowed=_DEFAULT_CONFIG_AGENTS, label="agent")
     if config_agents is None:
         return None
 
     skill_agents = _normalize_values(
-        args.skill_agent,
-        allowed=_DEFAULT_SKILL_AGENTS,
-        label="skill agent",
-        lookup=SKILL_AGENT_LOOKUP,
+        args.skill_agent, allowed=_DEFAULT_SKILL_AGENTS, label="skill agent", lookup=SKILL_AGENT_LOOKUP
     )
     if skill_agents is None:
         return None
@@ -201,10 +190,7 @@ def _bootstrap_plan(args: argparse.Namespace) -> list[BootstrapPhase] | None:
 
     return [
         BootstrapPhase(
-            name="install-agents",
-            argv=install_args,
-            main=install_agents.main,
-            requested=not args.skip_install_agents,
+            name="install-agents", argv=install_args, main=install_agents.main, requested=not args.skip_install_agents
         ),
         BootstrapPhase(
             name="install-skills",
@@ -213,17 +199,9 @@ def _bootstrap_plan(args: argparse.Namespace) -> list[BootstrapPhase] | None:
             requested=not args.skip_install_skills,
         ),
         BootstrapPhase(
-            name="configure",
-            argv=configure_args,
-            main=configure_agent_mcps.main,
-            requested=not args.skip_configure,
+            name="configure", argv=configure_args, main=configure_agent_mcps.main, requested=not args.skip_configure
         ),
-        BootstrapPhase(
-            name="doctor",
-            argv=[],
-            main=stack_doctor.main,
-            requested=not args.skip_doctor,
-        ),
+        BootstrapPhase(name="doctor", argv=[], main=stack_doctor.main, requested=not args.skip_doctor),
     ]
 
 

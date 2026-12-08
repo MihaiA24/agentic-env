@@ -38,13 +38,7 @@ from rich.table import Table
 
 from . import common
 from .common import fetch_url, info, ok, skip, warn
-from .install_skills_mcps import (
-    SKILL_PACK_CONFIG_PATH,
-    SkillManifest,
-    SkillOrigin,
-    SkillUpstream,
-    load_skill_manifest,
-)
+from .install_skills_mcps import SKILL_PACK_CONFIG_PATH, SkillManifest, SkillOrigin, SkillUpstream, load_skill_manifest
 from .skill_lock import CANONICAL_SKILL_ROOT, InvalidLock, digest_tree, load_lock
 
 BASELINE_PATH = Path(__file__).with_name("skill-fingerprints.json")
@@ -402,10 +396,7 @@ def inspect_pack(
             if show_diff:
                 assert upstream is not None
                 upstream_diff = diff_skill(
-                    pinned_dir,
-                    latest_dir,
-                    f"{pack}@{upstream.ref}/{skill}",
-                    f"{pack}@{newest}/{skill}",
+                    pinned_dir, latest_dir, f"{pack}@{upstream.ref}/{skill}", f"{pack}@{newest}/{skill}"
                 )
 
         if check_upstream and upstream_latest is not None and pinned_source is not None:
@@ -414,12 +405,7 @@ def inspect_pack(
             else:
                 local_status = "ok" if source_digest == latest_digest else "different"
             if show_diff:
-                local_diff = diff_skill(
-                    latest_dir,
-                    source_dir,
-                    f"{pack}@{newest}/{skill}",
-                    f"local/{pack}/{skill}",
-                )
+                local_diff = diff_skill(latest_dir, source_dir, f"{pack}@{newest}/{skill}", f"local/{pack}/{skill}")
 
         derived, derived_diff = (
             derived_status(derived_from[skill], offline=offline, show_diff=show_diff)
@@ -563,9 +549,7 @@ def report(manifest: SkillManifest, rows: list[SkillStatus], extra: list[str]) -
 
 
 def _parse(argv: list[str]) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
-        description="Compare installed skills against their pack sources and upstreams",
-    )
+    parser = argparse.ArgumentParser(description="Compare installed skills against their pack sources and upstreams")
     scope = parser.add_mutually_exclusive_group()
     scope.add_argument(
         "--pack",
@@ -587,15 +571,9 @@ def _parse(argv: list[str]) -> argparse.Namespace:
         default=str(SKILL_PACK_CONFIG_PATH),
         help="Path to JSON skill pack config (packs + profiles).",
     )
+    parser.add_argument("--offline", action="store_true", help="Never reach the network; use cached source trees only.")
     parser.add_argument(
-        "--offline",
-        action="store_true",
-        help="Never reach the network; use cached source trees only.",
-    )
-    parser.add_argument(
-        "--no-upstream",
-        action="store_true",
-        help="Skip the upstream comparison (no GitHub API calls).",
+        "--no-upstream", action="store_true", help="Skip the upstream comparison (no GitHub API calls)."
     )
     parser.add_argument(
         "--no-installed",
@@ -608,9 +586,7 @@ def _parse(argv: list[str]) -> argparse.Namespace:
         help="Include whole-package diffs: pinned upstream -> latest, latest -> local source.",
     )
     parser.add_argument(
-        "--update-baseline",
-        action="store_true",
-        help="Record current source fingerprints as reviewed, then exit.",
+        "--update-baseline", action="store_true", help="Record current source fingerprints as reviewed, then exit."
     )
     parser.add_argument("--json", action="store_true", help="Emit findings as JSON.")
     args = parser.parse_args(argv)

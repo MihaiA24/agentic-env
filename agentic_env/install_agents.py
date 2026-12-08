@@ -147,9 +147,7 @@ def _omp_latest_tag() -> str:
     """Resolve the latest stable release from github.com's releases/latest
     redirect; the api.github.com REST lookup is rate-limited per IP."""
     request = urllib.request.Request(
-        f"{OMP_RELEASES_URL}/latest",
-        method="HEAD",
-        headers={"User-Agent": "agentic-env/1.0"},
+        f"{OMP_RELEASES_URL}/latest", method="HEAD", headers={"User-Agent": "agentic-env/1.0"}
     )
     with urllib.request.urlopen(request, timeout=30) as response:
         resolved: str = response.url
@@ -166,10 +164,7 @@ def _omp_asset() -> str | None:
     if system == "Darwin":
         # sysctl, not the machine name: a Rosetta Python reports x86_64 on arm64.
         probe = subprocess.run(
-            ["/usr/sbin/sysctl", "-in", "hw.optional.arm64"],
-            capture_output=True,
-            text=True,
-            check=False,
+            ["/usr/sbin/sysctl", "-in", "hw.optional.arm64"], capture_output=True, text=True, check=False
         )
         return "omp-darwin-" + ("arm64" if probe.stdout.strip() == "1" else "x64")
     arch = {"x86_64": "x64", "amd64": "x64", "arm64": "arm64", "aarch64": "arm64"}
@@ -253,11 +248,7 @@ def _install_codex(non_interactive: bool, *, update: bool = False) -> bool:
     if update and cmd_exists("codex"):
         try:
             latest = subprocess.run(
-                ["npm", "view", OPENAI_CODEX_PACKAGE, "version"],
-                capture_output=True,
-                text=True,
-                check=True,
-                timeout=60,
+                ["npm", "view", OPENAI_CODEX_PACKAGE, "version"], capture_output=True, text=True, check=True, timeout=60
             ).stdout.strip()
         except (OSError, subprocess.SubprocessError) as exc:
             warn(f"OpenAI Codex CLI: latest-release lookup failed, reinstalling: {exc}")
@@ -334,10 +325,7 @@ def _install_desktop_client(client: str) -> bool:
 
         def installed() -> bool:
             result = subprocess.run(
-                ["brew", "list", "--cask", "--versions", cask],
-                capture_output=True,
-                text=True,
-                check=False,
+                ["brew", "list", "--cask", "--versions", cask], capture_output=True, text=True, check=False
             )
             return result.returncode == 0 and bool(result.stdout.strip())
 
@@ -379,9 +367,7 @@ def _parse(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--yes", action="store_true", help="Assume defaults in prompts")
     parser.add_argument("--verbose", action="store_true", help="Show full command output")
     parser.add_argument(
-        "--verify-remote-contract",
-        action="store_true",
-        help="Validate remote install contract entries and exit",
+        "--verify-remote-contract", action="store_true", help="Validate remote install contract entries and exit"
     )
     return parser.parse_args(argv)
 

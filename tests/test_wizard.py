@@ -61,13 +61,7 @@ class WizardTests(unittest.TestCase):
                 + 'printf "%s" "$WIZARD_TOKEN" > "$ENV_FILE.kept"\n'
                 + 'write_env WIZARD_TOKEN "$WIZARD_TOKEN"\n'
             )
-            for value in (
-                "demo's-token",
-                '  say "hello" # $HOME =  ',
-                r"C:\new\raw",
-                r"it's $HOME\path # token",
-                "",
-            ):
+            for value in ("demo's-token", '  say "hello" # $HOME =  ', r"C:\new\raw", r"it's $HOME\path # token", ""):
                 with self.subTest(value=value):
                     env_file = root / ".env"
                     result = subprocess.run(
@@ -94,10 +88,7 @@ class WizardTests(unittest.TestCase):
             for value in ("both ' and \" quotes", "two\nlines", "carriage\rreturn", r"it's \new"):
                 with self.subTest(value=value):
                     result = subprocess.run(
-                        ["bash", str(wizard), str(env_file), value],
-                        capture_output=True,
-                        text=True,
-                        check=False,
+                        ["bash", str(wizard), str(env_file), value], capture_output=True, text=True, check=False
                     )
                     self.assertNotEqual(result.returncode, 0)
                     self.assertEqual(env_file.read_text(), original)

@@ -33,8 +33,7 @@ def digest_tree(root: Path | None) -> str | None:
         return None
     digest = hashlib.sha256()
     files = sorted(
-        (path for path in root.rglob("*") if path.is_file()),
-        key=lambda path: path.relative_to(root).as_posix(),
+        (path for path in root.rglob("*") if path.is_file()), key=lambda path: path.relative_to(root).as_posix()
     )
     for path in files:
         digest.update(path.relative_to(root).as_posix().encode())

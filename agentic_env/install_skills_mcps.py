@@ -523,12 +523,7 @@ def _pick_skills(manifest: SkillManifest, requested: list[str]) -> dict[str, lis
         rows.append(pack.label)
         rows.append(Option(f"{pack.name}/", f"All of {pack.label}{count}", in_default and not requested))
         rows.extend(
-            Option(
-                f"{pack.name}/{skill}",
-                skill,
-                in_default and skill in requested,
-                pack.descriptions.get(skill),
-            )
+            Option(f"{pack.name}/{skill}", skill, in_default and skill in requested, pack.descriptions.get(skill))
             for skill in pack.skills
         )
 
@@ -558,10 +553,7 @@ def _pick_skill_destination() -> SkillDestination:
         raise SystemExit(130)
     if destination == "agents":
         return tuple(
-            choose(
-                "Install skills for which agents?",
-                [Option(agent, label, True) for agent, _, label in SKILL_AGENTS],
-            )
+            choose("Install skills for which agents?", [Option(agent, label, True) for agent, _, label in SKILL_AGENTS])
         )
     path = questionary.path(
         "Skills directory (exact folder)",
@@ -599,12 +591,7 @@ def _should_install_mcp(binary: str, label: str, non_interactive: bool) -> bool:
 def _platform_key() -> tuple[str, str] | None:
     system = platform.system().lower()
     machine = platform.machine().lower()
-    architecture = {
-        "x86_64": "amd64",
-        "amd64": "amd64",
-        "arm64": "arm64",
-        "aarch64": "arm64",
-    }.get(machine)
+    architecture = {"x86_64": "amd64", "amd64": "amd64", "arm64": "arm64", "aarch64": "arm64"}.get(machine)
     if system not in {"darwin", "linux"} or architecture is None:
         warn(f"Unsupported platform: {system}/{machine}")
         return None
@@ -784,11 +771,7 @@ def _install_skills(
 
 
 def _install_skill_directory(
-    manifest: SkillManifest,
-    selection: dict[str, list[str]],
-    destination: Path,
-    *,
-    non_interactive: bool,
+    manifest: SkillManifest, selection: dict[str, list[str]], destination: Path, *, non_interactive: bool
 ) -> bool:
     """Copy selected packages into the exact destination with Python alone, on any OS:
     vendored packs from this checkout, remote packs from their pinned GitHub tarball."""
@@ -851,11 +834,7 @@ def _skills_cli() -> list[str] | None:
     if not cmd_exists("npm"):
         warn("The curated skills CLI requires npm")
         return None
-    if not cmd_version_at_least(
-        "npx",
-        STACK_VERSION_FLOORS["skills"],
-        args=("--yes", SKILLS_CLI_PACKAGE, "--version"),
-    ):
+    if not cmd_version_at_least("npx", STACK_VERSION_FLOORS["skills"], args=("--yes", SKILLS_CLI_PACKAGE, "--version")):
         warn("skills CLI: could not verify a version at or above the reviewed floor")
         return None
     return ["npx", "--yes", SKILLS_CLI_PACKAGE]
@@ -970,10 +949,7 @@ def _update_skills_cli() -> bool:
 
 
 def _converge_selection(
-    manifest: SkillManifest,
-    profile_packs: tuple[str, ...],
-    lock: Container[str],
-    offered: set[str],
+    manifest: SkillManifest, profile_packs: tuple[str, ...], lock: Container[str], offered: set[str]
 ) -> tuple[dict[str, list[str]], list[str]]:
     """What a converge run installs, and the roster skills to offer for the first time.
 
@@ -1003,18 +979,12 @@ def _pick_offered(manifest: SkillManifest, offer: list[str]) -> dict[str, list[s
         if skills:
             rows.append(pack.label)
             rows.extend(
-                Option(
-                    f"{pack.name}/{skill}",
-                    skill,
-                    pack.name in default_packs,
-                    pack.descriptions.get(skill),
-                )
+                Option(f"{pack.name}/{skill}", skill, pack.name in default_packs, pack.descriptions.get(skill))
                 for skill in skills
             )
     picked: dict[str, list[str]] = {}
     for value in choose(
-        "Install skills this host does not have? Asked once: unchecked skills are not offered again",
-        rows,
+        "Install skills this host does not have? Asked once: unchecked skills are not offered again", rows
     ):
         pack_name, _, skill = value.partition("/")
         picked.setdefault(pack_name, []).append(skill)
@@ -1126,12 +1096,7 @@ def _converge(manifest: SkillManifest, plan: SkillInstallPlan, prompt: bool) -> 
 
     ok_all = _update_skills_cli()
     _summarize_selection(
-        manifest,
-        selection,
-        plan.destination,
-        plan.do_codebase,
-        plan.do_agentmemory,
-        plan.do_agent_rules,
+        manifest, selection, plan.destination, plan.do_codebase, plan.do_agentmemory, plan.do_agent_rules
     )
     if selection:
         ok_all = _install_skills(manifest, selection, plan.destination) and ok_all
@@ -1204,11 +1169,7 @@ def _parse(argv: list[str]) -> argparse.Namespace:
         default=str(SKILL_PACK_CONFIG_PATH),
         help="Path to JSON skill pack config (packs + profiles).",
     )
-    parser.add_argument(
-        "--all-mcps",
-        action="store_true",
-        help="Install all MCPs without prompting",
-    )
+    parser.add_argument("--all-mcps", action="store_true", help="Install all MCPs without prompting")
     parser.add_argument(
         "--mcp",
         action="append",
@@ -1235,9 +1196,7 @@ def _parse(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--yes", action="store_true", help="Assume defaults in prompts")
     parser.add_argument("--verbose", action="store_true", help="Show full command output")
     parser.add_argument(
-        "--verify-remote-contract",
-        action="store_true",
-        help="Validate remote install contract entries and exit",
+        "--verify-remote-contract", action="store_true", help="Validate remote install contract entries and exit"
     )
     return parser.parse_args(argv)
 
@@ -1281,8 +1240,7 @@ def main(argv: list[str] | None = None) -> int:
 
         if not isinstance(destination, Path):
             selected_mcps = choose(
-                "Select MCP tooling",
-                [Option(name, label, True) for name, label in _MCP_LABELS.items()],
+                "Select MCP tooling", [Option(name, label, True) for name, label in _MCP_LABELS.items()]
             )
             do_codebase = "codebase-memory-mcp" in selected_mcps
             do_agentmemory = "agentmemory" in selected_mcps
@@ -1313,11 +1271,7 @@ def main(argv: list[str] | None = None) -> int:
         skip("skill packs: skipped")
 
     if do_codebase:
-        with_ui = ask(
-            "Install codebase-memory-mcp with UI",
-            default=True,
-            non_interactive=non_interactive,
-        )
+        with_ui = ask("Install codebase-memory-mcp with UI", default=True, non_interactive=non_interactive)
         ok_all = _install_codebase_memory(with_ui, non_interactive) and ok_all
     else:
         skip("codebase-memory-mcp: skipped")

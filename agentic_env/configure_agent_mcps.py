@@ -137,10 +137,10 @@ def _parse(argv: list[str]) -> argparse.Namespace:
 
 def load_yaml_object(path: Path) -> dict[str, object] | None:
     """Parsed YAML mapping; ``{}`` when absent or empty, ``None`` (after a warning) when unusable."""
-    if not path.exists():
-        return {}
     try:
         value = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
     except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
         warn(f"{path}: unreadable YAML config ({exc})")
         return None
@@ -356,10 +356,6 @@ OMP_EXCLUDED_SERVERS = {
 
 # OMP built-ins with no `mcpServers` entry; kept in `disabledServers` (0 calls, DECISIONS "Rejected").
 OMP_GATED_BUILTINS = ("node_repl",)
-
-# Excluded from OMP for lack of use, not for a conflict (DECISIONS §5): Claude Code keeps
-# its own entry, which `disabledServers` hides from OMP's claude-import.
-CLAUDE_IMPORT_ALLOWED = ("codebase-memory-mcp",)
 
 # Exact bytes written by older configurators, including the retired lean-ctx and ponytail bodies.
 _LEGACY_DESCRIPTOR_HASHES = {

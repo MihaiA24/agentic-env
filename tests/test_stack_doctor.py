@@ -40,7 +40,6 @@ class _Host:
         self.mcp_paths = (root / "omp" / "mcp.json", root / "pi" / "mcp.json")
         self.skill_roots = (root / "omp" / "skills", root / "pi" / "skills")
         self.agent_config = root / "omp" / "config.yml"
-        self.claude_json = root / ".claude.json"
         self.skill_store = root / "store"
         self.hermes_config = root / "hermes" / "config.yaml"
         self.hermes_skills = root / "hermes" / "skills"
@@ -58,7 +57,6 @@ class _Host:
             configure_agent_mcps._omp_agent_config_text(hooks),
             encoding="utf-8",
         )
-        self.claude_json.write_text(json.dumps({"mcpServers": {}}), encoding="utf-8")
         self.hermes_config.parent.mkdir(parents=True)
         self.hermes_config.write_text(
             "mcp_servers:\n  codebase-memory-mcp:\n    command: codebase-memory-mcp\n"
@@ -82,12 +80,9 @@ class _Host:
         data = {"mcpServers": extra or {}, "disabledServers": disabled}
         path.write_text(json.dumps(data), encoding="utf-8")
 
-    def patched(
-        self, *, missing_commands: tuple[str, ...] = (), legacy_omp: bool = False,
-    ) -> contextlib.ExitStack:
+    def patched(self, *, missing_commands: tuple[str, ...] = ()) -> contextlib.ExitStack:
         stack = contextlib.ExitStack()
         stack.enter_context(patch.object(Path, "home", return_value=self.root))
-        stack.enter_context(patch.dict("os.environ", {"CLAUDE_CONFIG_DIR": ""}))
         for target, value in (
             ("agentic_env.configure_agent_mcps.OMP_MCP_PATHS", self.mcp_paths),
             ("agentic_env.configure_agent_mcps.OMP_SKILL_ROOTS", self.skill_roots),
@@ -101,10 +96,7 @@ class _Host:
         stack.enter_context(
             patch("agentic_env.stack_doctor.cmd_exists", lambda name: name not in missing_commands)
         )
-        stack.enter_context(patch(
-            "agentic_env.stack_doctor.cmd_version_at_least",
-            lambda name, floor: not (legacy_omp and name == "omp" and floor == "19.3.0"),
-        ))
+        stack.enter_context(patch("agentic_env.stack_doctor.cmd_version_at_least", lambda *_: True))
         return stack
 
 
@@ -196,22 +188,20 @@ class StackDoctorTests(unittest.TestCase):
 
     def test_agent_rules_must_be_current_and_reach_omp(self) -> None:
         source = install_skills_mcps.AGENT_RULES_SOURCE.read_text(encoding="utf-8")
-        for case, rules, native, want, legacy in (
-            ("missing", None, "", "missing", False),
-            ("stale", "# old rules\n", "", "differs from the shipped rules", False),
-            ("hidden", source, "# mine\n", "hidden by", False),
-            ("wrong suffix", source, "@~/.agents/AGENTS.md.old\n", "hidden by", False),
-            ("email boundary", source, "mail@~/.agents/AGENTS.md\n", "hidden by", False),
-            ("invalid path", source, "@~/.agents/AGENTS.md\0\n", "hidden by", False),
-            ("fenced", source, "```text\n@~/.agents/AGENTS.md\n```\n", "hidden by", False),
-            ("inline code", source, "Use `cat @~/.agents/AGENTS.md`.\n", "hidden by", False),
-            ("imported", source, "# mine\nSee @~/.agents/AGENTS.md.\n", None, False),
-            ("relative", source, "See @../.agents/AGENTS.md.\n", None, False),
-            ("linked", source, "link", None, False),
-            ("unreadable", source, b"\xff", "could not read", False),
-            ("escaped space", source, "See @~/my\\ rules.md\n", None, False),
-            # OMP before 19.3 ends the path at the backslash.
-            ("escaped space on 18.x", source, "See @~/my\\ rules.md\n", "hidden by", True),
+        for case, rules, native, want in (
+            ("missing", None, "", "missing"),
+            ("stale", "# old rules\n", "", "differs from the shipped rules"),
+            ("hidden", source, "# mine\n", "hidden by"),
+            ("wrong suffix", source, "@~/.agents/AGENTS.md.old\n", "hidden by"),
+            ("email boundary", source, "mail@~/.agents/AGENTS.md\n", "hidden by"),
+            ("invalid path", source, "@~/.agents/AGENTS.md\0\n", "hidden by"),
+            ("fenced", source, "```text\n@~/.agents/AGENTS.md\n```\n", "hidden by"),
+            ("inline code", source, "Use `cat @~/.agents/AGENTS.md`.\n", "hidden by"),
+            ("imported", source, "# mine\nSee @~/.agents/AGENTS.md.\n", None),
+            ("relative", source, "See @../.agents/AGENTS.md.\n", None),
+            ("linked", source, "link", None),
+            ("unreadable", source, b"\xff", "could not read"),
+            ("escaped space", source, "See @~/my\\ rules.md\n", None),
         ):
             with self.subTest(case), tempfile.TemporaryDirectory() as temp_dir:
                 host = _Host(Path(temp_dir))
@@ -225,99 +215,10 @@ class StackDoctorTests(unittest.TestCase):
                     native_path.symlink_to(host.agent_rules)
                 elif native:
                     native_path.write_bytes(native.encode() if isinstance(native, str) else native)
-                code, output = _run(host, legacy_omp=legacy)
+                code, output = _run(host)
                 self.assertEqual(code, 1 if want else 0)
                 if want:
                     self.assertIn(want, " ".join(output.split()))
-
-    def test_claude_user_mcp_is_checked_only_on_legacy_opt_in(self) -> None:
-        with tempfile.TemporaryDirectory() as temp_dir:
-            host = _Host(Path(temp_dir))
-            host.claude_json.write_text(
-                json.dumps({"mcpServers": {"lean-ctx": {"instructions": "shadow mode: ctx_read"}}}),
-                encoding="utf-8",
-            )
-            self.assertEqual(_run(host, legacy_omp=True)[0], 0)
-            with host.agent_config.open("a") as config:
-                config.write("enabledProviders: [claude]\n")
-            self.assertEqual(_run(host)[0], 0)
-            code, output = _run(host, legacy_omp=True)
-            self.assertEqual(code, 1)
-            self.assertIn("lean-ctx", output)
-            self.assertIn("excluded servers absent", output)
-
-    def test_legacy_claude_mcp_uses_only_the_first_populated_source(self) -> None:
-        with tempfile.TemporaryDirectory() as temp_dir:
-            host = _Host(Path(temp_dir))
-            directory = host.root / ".claude"
-            directory.mkdir()
-            (directory / "mcp.json").write_text('{"mcpServers":{"lean-ctx":{}}}', encoding="utf-8")
-            with host.agent_config.open("a", encoding="utf-8") as config:
-                config.write("enabledProviders: [claude]\n")
-            code, output = _run(host, legacy_omp=True)
-            self.assertEqual(code, 1)
-            self.assertIn("~/.claude/mcp.json", output)
-            host.claude_json.write_text('{"mcpServers":{"my-service":{}}}', encoding="utf-8")
-            self.assertEqual(_run(host, legacy_omp=True)[0], 0)
-            host.claude_json.write_text('{"mcpServers":{"lean-ctx":{}}}', encoding="utf-8")
-            with host.agent_config.open("a", encoding="utf-8") as config:
-                config.write("disabledProviders: [claude]\n")
-            self.assertEqual(_run(host, legacy_omp=True)[0], 0)
-
-    def test_legacy_path_scoped_providers_are_judged_for_every_directory(self) -> None:
-        with tempfile.TemporaryDirectory() as temp_dir:
-            host = _Host(Path(temp_dir).resolve())
-            host.claude_json.write_text('{"mcpServers":{"lean-ctx":{}}}', encoding="utf-8")
-            base = host.agent_config.read_text(encoding="utf-8")
-            for case, settings, code in (
-                # The doctor runs from anywhere; a session inside ~/work still imports.
-                ("scoped enable", "enabledProviders:\n  - path: ~/work\n    providers: [claude]\n", 1),
-                ("scoped enable, other keys", f"enabledProviders:\n  - pathPrefixes: [{host.root / 'other'}]\n"
-                 "    values: [claude]\n", 1),
-                ("scoped enable of another provider", "enabledProviders:\n  - path: ~/work\n    providers: [codex]\n", 0),
-                ("scoped disable", "enabledProviders: [claude]\ndisabledProviders:\n"
-                 f"  - paths: {host.root / 'work'}\n    items: [claude]\n", 1),
-                ("plain disable", "enabledProviders:\n  - path: ~/work\n    providers: [claude]\n"
-                 "disabledProviders: [claude]\n", 0),
-            ):
-                with self.subTest(case):
-                    host.agent_config.write_text(base + settings, encoding="utf-8")
-                    self.assertEqual(_run(host, legacy_omp=True)[0], code)
-
-    def test_undecodable_claude_config_is_reported_not_raised(self) -> None:
-        with tempfile.TemporaryDirectory() as temp_dir:
-            host = _Host(Path(temp_dir))
-            with host.agent_config.open("a", encoding="utf-8") as config:
-                config.write("enabledProviders: [claude]\n")
-            host.claude_json.write_bytes(b"\xff")
-            code, output = _run(host, legacy_omp=True)
-        self.assertEqual(code, 1)
-        self.assertIn("unreadable JSON", output)
-
-    def test_legacy_claude_config_override_enables_its_user_mcp(self) -> None:
-        with tempfile.TemporaryDirectory() as temp_dir:
-            host = _Host(Path(temp_dir))
-            directory = host.root / "alternate-claude"
-            directory.mkdir()
-            (directory / ".claude.json").write_text('{"mcpServers":{"lean-ctx":{}}}', encoding="utf-8")
-            with host.patched(legacy_omp=True), patch.dict("os.environ", {"CLAUDE_CONFIG_DIR": str(directory)}):
-                failures = [check for check in stack_doctor.run_checks() if not check.ok]
-                self.assertEqual([check.name for check in failures], [
-                    "~/alternate-claude/.claude.json: excluded servers absent",
-                ])
-
-    def test_skill_toggle_does_not_import_claude_mcp(self) -> None:
-        with tempfile.TemporaryDirectory() as temp_dir:
-            host = _Host(Path(temp_dir))
-            host.claude_json.write_text('{"mcpServers":{"agentmemory":{}}}', encoding="utf-8")
-            config = host.agent_config.read_text()
-            host.agent_config.write_text(config.replace("skills:\n", "skills:\n  enableClaudeUser: true\n"))
-            _skill(host.root / ".claude" / "skills", "lean-ctx")
-            self.assertEqual(_run(host)[0], 0)
-            code, output = _run(host, legacy_omp=True)
-            self.assertEqual(code, 1)
-            self.assertIn("lean-ctx", output)
-            self.assertNotIn(".claude.json", output)
 
     def test_legacy_pi_files_do_not_make_the_default_omp_root_fail(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -362,18 +263,6 @@ class StackDoctorTests(unittest.TestCase):
                 [("codebase-memory-mcp", stack_doctor.FIX_CONFIGURE, True)],
             )
             self.assertEqual(path.read_bytes(), original)
-
-    def test_claude_code_keeps_its_own_code_graph_entry(self) -> None:
-        with tempfile.TemporaryDirectory() as temp_dir:
-            host = _Host(Path(temp_dir))
-            host.claude_json.write_text(
-                json.dumps({"mcpServers": {"codebase-memory-mcp": {"command": "codebase-memory-mcp"}}}),
-                encoding="utf-8",
-            )
-            with host.agent_config.open("a", encoding="utf-8") as config:
-                config.write("enabledProviders: [claude]\n")
-            with host.patched(legacy_omp=True):
-                self.assertEqual([check for check in stack_doctor.run_checks() if not check.ok], [])
 
     def test_method_order_requires_exact_sequence_but_accepts_yaml_forms(self) -> None:
         method_block = "  methodOrder:\n  - handoff\n  - remote\n  - soft\n"

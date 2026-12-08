@@ -86,9 +86,6 @@ elif name == "uv":
     (cache / "download").write_text("cached dependency")
     record("unit", cache=str(cache), python_cache=os.environ["UV_PYTHON_CACHE_DIR"],
            environment=os.environ["UV_PROJECT_ENVIRONMENT"], cwd=os.getcwd())
-    python = Path(os.environ["UV_PROJECT_ENVIRONMENT"]) / "bin/python"
-    python.parent.mkdir(parents=True)
-    python.symlink_to(sys.executable)
     if os.environ.get("FAKE_GATE_PAUSE_UNIT") == "1":
         (state / "unit-paused").touch()
         deadline = time.monotonic() + 10
@@ -339,69 +336,6 @@ class LocalCiGateTests(unittest.TestCase):
         self.assertNotEqual((evidence / attestation.name).read_bytes(), published)
         self.assertTrue((evidence / "debian.log").is_file())
         self.assertTrue((evidence / "arch.log").is_file())
-
-    def test_newer_gate_cannot_overtake_a_publisher_inside_its_recheck(self) -> None:
-        import fcntl
-
-        git = shutil.which("git")
-        assert git is not None
-        shim = self.bin / "git"
-        shim.write_text(
-            f"#!{sys.executable}\n"
-            "import os, subprocess, sys, time\n"
-            "from pathlib import Path\n"
-            f"git = {git!r}\n"
-            "command = [git, *sys.argv[1:]]\n"
-            "if sys.argv[1:3] == ['diff', '--quiet'] and os.environ.get('FAKE_GATE_OWNER') == 'older':\n"
-            "    result = subprocess.run(command, check=True)\n"
-            "    state = Path(os.environ['FAKE_GATE_STATE'])\n"
-            "    (state / 'rechecked').touch()\n"
-            "    deadline = time.monotonic() + 10\n"
-            "    while not (state / 'release-publication').exists():\n"
-            "        assert time.monotonic() < deadline, 'publication was not released'\n"
-            "        time.sleep(0.01)\n"
-            "    sys.exit(result.returncode)\n"
-            "os.execv(git, command)\n",
-            encoding="utf-8",
-        )
-        shim.chmod(0o755)
-        command = ["/bin/sh", str(self.repo / SCRIPT.name)]
-
-        def start(owner: str) -> subprocess.Popen[str]:
-            gate = subprocess.Popen(
-                command, env={**self.environment, "FAKE_GATE_OWNER": owner},
-                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-            )
-            self.addCleanup(lambda: gate.kill() if gate.poll() is None else None)
-            return gate
-
-        older = start("older")
-        deadline = time.monotonic() + 5
-        while not (self.state / "rechecked").exists():
-            self.assertIsNone(older.poll())
-            self.assertLess(time.monotonic(), deadline, "older publisher never rechecked")
-            time.sleep(0.01)
-        with (self.repo / ".git/local-ci.attestation.lock").open("rb") as lock:
-            with self.assertRaises(BlockingIOError):
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-
-        (self.repo / "new.txt").write_text("newer tree\n", encoding="utf-8")
-        self.commit("newer tree")
-        newer = start("newer")
-        deadline = time.monotonic() + 5
-        while len(list(self.repo.glob(".local-ci.attestation.*"))) < 2:
-            self.assertIsNone(newer.poll())
-            self.assertLess(time.monotonic(), deadline, "newer publisher never staged evidence")
-            time.sleep(0.01)
-        self.assertFalse((self.repo / "local-ci.attestation").exists())
-        (self.state / "release-publication").touch()
-        for gate in (older, newer):
-            stdout, stderr = gate.communicate(timeout=10)
-            self.assertEqual(gate.returncode, 0, stdout + stderr)
-
-        self.commit("attest")
-        verified = subprocess.run([*command, "--verify"], capture_output=True, text=True, timeout=10)
-        self.assertEqual(verified.returncode, 0, verified.stdout + verified.stderr)
 
     def test_failed_leg_keeps_failure_and_default_external_cache(self) -> None:
         result = subprocess.run(

@@ -14,11 +14,9 @@ import sys
 import tempfile
 import termios
 import unittest
-from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from pathlib import Path
-from threading import Event
-from unittest.mock import call, patch
+from unittest.mock import patch
 
 from agentic_env import install_skills_mcps, skill_drift, skill_lock
 
@@ -529,46 +527,6 @@ class InstallSkillsMcpsTests(unittest.TestCase):
             self.assertEqual(backup.read_bytes(), b"Personal rules\n")
             self.assertEqual(backup.stat().st_ino, first_backup)
 
-    def test_rules_installers_lock_symlink_target_through_backup_and_write(self) -> None:
-        with tempfile.TemporaryDirectory() as temp:
-            target = Path(temp).resolve() / "rules.md"
-            target.write_bytes(b"Personal rules\n")
-            link = target.with_name("AGENTS.md")
-            link.symlink_to(target)
-            backup = target.with_name("rules.md.agentic-env.bak")
-            began = Event()
-            release = Event()
-            real_write = install_skills_mcps.write_atomic_text
-
-            def pause_write(path, content, **kwargs):
-                self.assertEqual(path, target)
-                self.assertEqual(backup.read_bytes(), b"Personal rules\n")
-                began.set()
-                self.assertTrue(release.wait(5))
-                return real_write(path, content, **kwargs)
-
-            with (
-                patch.object(install_skills_mcps, "AGENT_RULES_PATH", link),
-                patch.object(install_skills_mcps, "write_atomic_text", side_effect=pause_write) as write,
-                ThreadPoolExecutor(max_workers=2) as pool,
-            ):
-                first = pool.submit(install_skills_mcps._install_agent_rules)
-                try:
-                    self.assertTrue(began.wait(5))
-                    second = pool.submit(install_skills_mcps._install_agent_rules)
-                    with target.with_name(".rules.md.agentic-env.lock").open("rb") as sidecar:
-                        with self.assertRaises(BlockingIOError):
-                            fcntl.flock(sidecar, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                finally:
-                    release.set()
-                self.assertTrue(first.result(timeout=5))
-                self.assertTrue(second.result(timeout=5))
-                write.assert_called_once()
-
-            self.assertTrue(link.is_symlink())
-            self.assertEqual(target.read_text(), install_skills_mcps.AGENT_RULES_SOURCE.read_text())
-            self.assertEqual(backup.read_bytes(), b"Personal rules\n")
-
     def test_rules_install_refuses_a_dangling_backup_name(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             target = Path(temp) / "AGENTS.md"
@@ -581,17 +539,6 @@ class InstallSkillsMcpsTests(unittest.TestCase):
             self.assertEqual(target.read_bytes(), b"Personal rules\n")
             self.assertEqual(backup.readlink(), missing)
             self.assertFalse(missing.exists())
-
-    def test_rules_install_never_writes_through_a_link_to_the_first_backup(self) -> None:
-        with tempfile.TemporaryDirectory() as temp:
-            target = Path(temp) / "AGENTS.md"
-            backup = target.with_name("AGENTS.md.agentic-env.bak")
-            backup.write_bytes(b"First personal rules\n")
-            target.symlink_to(backup)
-            with patch.object(install_skills_mcps, "AGENT_RULES_PATH", target):
-                self.assertFalse(install_skills_mcps._install_agent_rules())
-            self.assertEqual(backup.read_bytes(), b"First personal rules\n")
-            self.assertEqual(target.readlink(), backup)
 
     def test_directory_install_copies_assets_and_refuses_collisions_before_writing(self) -> None:
         manifest = install_skills_mcps.load_skill_manifest(
@@ -1039,38 +986,6 @@ class ConvergeTests(unittest.TestCase):
             self.assertEqual(install_skills_mcps._converge(self.manifest, self.plan(), prompt=False), 0)
             install.assert_called_once_with(self.manifest.source("local"), ["tdd"], ("claude",))
 
-    def test_offer_keeps_a_skill_one_target_can_still_take(self) -> None:
-        self.write_lock({"tdd": {"source": self.manifest.source("local")}})
-        _skill_fixture(self.root / "hermes" / "skills" / "grilling")
-        _skill_fixture(self.store / "caveman")  # The store serves every target.
-        plan = dataclasses.replace(self.plan(), destination=("hermes", "claude"))
-        with (
-            patch.object(install_skills_mcps, "choose", return_value=["local/grilling"]) as choose,
-            patch.object(install_skills_mcps, "_install_skill_package", return_value=True) as install,
-        ):
-            self.assertEqual(install_skills_mcps._converge(self.manifest, plan, prompt=True), 0)
-        rows = [row.value for row in choose.call_args.args[1] if not isinstance(row, str)]
-        self.assertEqual(rows, ["local/grilling"])
-        source = self.manifest.source("local")
-        self.assertEqual(install.call_args_list, [
-            call(source, ["tdd"], ("hermes", "claude")),
-            call(source, ["grilling"], ("claude",)),
-        ])
-
-    def test_bundled_category_conflict_excludes_only_that_skill_and_target(self) -> None:
-        category = self.root / "hermes" / "skills" / "tdd"
-        bundled = _skill_fixture(category / "bundled")
-        plan = dataclasses.replace(self.plan(), destination=("hermes", "claude", "codex"))
-        with patch.object(install_skills_mcps, "_install_skill_package", return_value=True) as install:
-            self.assertEqual(install_skills_mcps._converge(self.manifest, plan, prompt=False), 0)
-        source = self.manifest.source("local")
-        self.assertEqual(install.call_args_list, [
-            call(source, ["tdd"], ("claude", "codex")),
-            call(source, ["grilling"], ("hermes", "claude", "codex")),
-        ])
-        self.assertEqual({p.name for p in category.iterdir()}, {"bundled"})
-        self.assertIn(b"Body", (bundled / "SKILL.md").read_bytes())
-
     def test_tracked_canonical_refresh_keeps_untracked_agent_entry_out_of_picker_or_write(self) -> None:
         self.write_lock({"tdd": {"source": self.manifest.source("local")}})
         canonical = _skill_fixture(self.store / "tdd")
@@ -1111,41 +1026,6 @@ class ConvergeTests(unittest.TestCase):
             install.assert_not_called()
         self.assertEqual((copy / "SKILL.md").read_bytes(), b"Personal replacement\n")
         self.assertTrue((canonical / "SKILL.md").is_file())
-
-    def test_managed_writers_hold_shared_locks_during_read_install_prune_and_publication(self) -> None:
-        self.write_lock({"tdd": {"source": "anything"}})
-        lock_file = skill_lock.lock_path()
-        lock_paths = [p.with_name(f".agentic-env-lock-{p.name}") for p in (self.store, lock_file)]
-        real_load = skill_lock.load_lock
-        real_save = skill_lock.SkillLock.record_changes
-        real_prune = install_skills_mcps._prune_dropped
-
-        def locked(callback, *args, **kwargs):
-            for path in lock_paths:
-                with path.open("rb") as hold:
-                    with self.assertRaises(BlockingIOError):
-                        fcntl.flock(hold, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            return callback(*args, **kwargs)
-
-        with (
-            patch.object(skill_lock, "load_lock", side_effect=partial(locked, real_load)) as load,
-            patch.object(skill_lock.SkillLock, "record_changes", autospec=True,
-                         side_effect=partial(locked, real_save)) as save,
-            patch.object(install_skills_mcps, "_prune_dropped", side_effect=partial(locked, real_prune)) as prune,
-            patch.object(install_skills_mcps, "_install_skill_package",
-                         side_effect=partial(locked, lambda *_: True)) as install,
-            patch.object(install_skills_mcps, "choose", return_value=[]),
-        ):
-            self.assertEqual(install_skills_mcps._converge(self.manifest, self.plan(), prompt=True), 0)
-            # An explicit install goes through the same sidecars, not a per-command lock.
-            self.assertTrue(install_skills_mcps._install_skills(
-                self.manifest, {"remote": ["caveman"]}, ("claude",),
-            ))
-        save.assert_called_once()
-        prune.assert_called_once()
-        self.assertEqual(load.call_count, 3)
-        self.assertEqual(install.call_count, 2)
-        self.assertEqual(real_load().offered, {"grilling", "caveman"})
 
     def test_prune_removes_only_verified_canonical_installations_and_links(self) -> None:
         vendored = self.manifest.source("local")

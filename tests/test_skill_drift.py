@@ -218,26 +218,21 @@ class UpstreamResolutionTests(unittest.TestCase):
                 self.assertEqual(list(cache.iterdir()), [package.parent])
                 download.assert_called_once()
 
-    def test_cold_fetch_replaces_a_partial_tree_an_interrupted_writer_left(self) -> None:
+    def test_partial_cached_tree_is_reported_not_used(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
-            root = Path(temp_dir)
-            cache = root / "cache"
-            partial = cache / "owner+repo@v1" / "alpha"
-            partial.mkdir(parents=True)
-            (partial / "SKILL.md").write_bytes(b"trunc")
-            manifest = _manifest(root / "packs.json", "owner/repo#v1")
-            upstream = manifest.packs["pack"].upstream
+            cache = Path(temp_dir)
+            partial = cache / "owner+repo@v1" / "alpha" / "SKILL.md"
+            partial.parent.mkdir(parents=True)
+            partial.write_bytes(b"trunc")
+            output = io.StringIO()
             with (
                 patch.object(skill_drift, "CACHE_ROOT", cache),
                 patch.object(skill_drift, "fetch_url", return_value=_archive(b"fresh\n")),
+                patch.object(skill_drift.common, "console", Console(file=output, width=4096)),
             ):
-                source = skill_drift.source_root(manifest, "pack", upstream, offline=False)
-                package = skill_drift.locate_skill(source, "alpha")
-            assert package is not None
-            self.assertEqual((package / "SKILL.md").read_bytes(), b"fresh\n")
-            self.assertTrue((cache / "owner+repo@v1" / ".agentic-complete").is_file())
-            # No stale tree leaks; the recovery lock is kept like every sidecar lock.
-            self.assertEqual(sorted(path.name for path in cache.iterdir()), [".owner+repo@v1.lock", "owner+repo@v1"])
+                self.assertIsNone(skill_drift.fetch_tree("owner/repo", "v1", offline=False))
+            self.assertIn(f"delete {partial.parents[1]} and rerun", output.getvalue())
+            self.assertEqual(partial.read_bytes(), b"trunc")
 
 
 class InspectPackTests(unittest.TestCase):

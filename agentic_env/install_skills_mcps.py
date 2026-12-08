@@ -12,7 +12,6 @@ import shutil
 import stat
 import subprocess
 import sys
-import tempfile
 from collections.abc import Iterable
 from pathlib import Path, PureWindowsPath
 from dataclasses import dataclass, field
@@ -26,7 +25,6 @@ from .common import (
     choose,
     cmd_exists,
     cmd_version_at_least,
-    exclusive_file_lock,
     install_pinned_binary_archive,
     info,
     interactive,
@@ -985,39 +983,31 @@ def _install_agent_rules() -> bool:
     """Replace rules without ever replacing the first personal backup."""
     try:
         target = AGENT_RULES_PATH.resolve(strict=AGENT_RULES_PATH.is_symlink())
-        if target.name.endswith(".agentic-env.bak"):
-            warn(f"{AGENT_RULES_PATH}: refusing to write agent rules to a backup: {target}")
-            return False
         content = AGENT_RULES_SOURCE.read_text(encoding="utf-8")
-        with exclusive_file_lock(target.with_name(f".{target.name}.agentic-env.lock")):
-            try:
-                mode = target.lstat().st_mode
-            except FileNotFoundError:
-                original = None
-            else:
-                if not stat.S_ISREG(mode):
-                    warn(f"{target}: refusing to replace rules that are not a regular file")
-                    return False
-                original = target.read_bytes()
-            if original == content.encode("utf-8"):
-                ok(f"agent rules: already current at {AGENT_RULES_PATH}")
-                return True
-            if original is not None and not original.startswith(AGENT_RULES_HEADER.encode()):
-                backup = target.with_name(f"{target.name}.agentic-env.bak")
-                # Publish a complete private snapshot only if the backup name is still free.
-                try:
-                    with tempfile.NamedTemporaryFile(dir=target.parent) as snapshot:
-                        snapshot.write(original)
-                        snapshot.flush()
-                        os.fsync(snapshot.fileno())
-                        os.link(snapshot.name, backup)
-                except FileExistsError:
-                    # A retry after a failed write finds its own snapshot: nothing personal is at risk.
-                    if backup.is_symlink() or not backup.is_file() or backup.read_bytes() != original:
-                        warn(f"{target}: kept your rules because the first backup already exists at {backup}")
-                        return False
-            if not write_atomic_text(target, content, dry_run=False, backup=False):
+        try:
+            mode = target.lstat().st_mode
+        except FileNotFoundError:
+            original = None
+        else:
+            if not stat.S_ISREG(mode):
+                warn(f"{target}: refusing to replace rules that are not a regular file")
                 return False
+            original = target.read_bytes()
+        if original == content.encode("utf-8"):
+            ok(f"agent rules: already current at {AGENT_RULES_PATH}")
+            return True
+        if original is not None and not original.startswith(AGENT_RULES_HEADER.encode()):
+            backup = target.with_name(f"{target.name}.agentic-env.bak")
+            try:
+                with backup.open("xb") as stream:  # O_EXCL: never replaces an earlier backup
+                    stream.write(original)
+            except FileExistsError:
+                # A retry after a failed write finds its own backup: nothing personal is at risk.
+                if backup.is_symlink() or backup.read_bytes() != original:
+                    warn(f"{target}: kept your rules because the first backup already exists at {backup}")
+                    return False
+        if not write_atomic_text(target, content, dry_run=False, backup=False):
+            return False
     except (OSError, RuntimeError) as exc:
         warn(f"{AGENT_RULES_PATH}: could not install agent rules: {exc}")
         return False
@@ -1142,7 +1132,7 @@ def _skill_match_key(name: str) -> str:
 
 def _managed_collisions(
     selection: dict[str, list[str]], offer: tuple[str, ...] | list[str],
-    agents: tuple[str, ...], lock: skill_lock.SkillLock, *, report: bool = True,
+    agents: tuple[str, ...], lock: skill_lock.SkillLock,
 ) -> dict[str, set[str]]:
     """Existing destinations whose ownership the native lock cannot establish."""
     unrestricted = any(not names or "*" in names for names in selection.values())
@@ -1186,8 +1176,7 @@ def _managed_collisions(
                         continue
                 elif skill_lock.matches_record(path, entry):
                     continue
-            if report:
-                warn(f"{path}: kept existing skill because the native lock does not establish ownership of this destination")
+            warn(f"{path}: kept existing skill because the native lock does not establish ownership of this destination")
             collisions.setdefault(key, set()).update(affected_agents)
     return collisions
 
@@ -1196,7 +1185,7 @@ def _store_links(canonical: Path) -> set[str]:
     """Where the agent roots' links resolve: a link into the store shows the CLI installed it."""
     linked: set[str] = set()
     for root in _managed_roots(_all_skill_agents(), include_defaults=True):
-        if root.resolve() == canonical:
+        if os.path.realpath(root) == str(canonical):
             continue
         try:
             entries = list(root.iterdir())
@@ -1318,7 +1307,7 @@ def _converge_skills(manifest: SkillManifest, plan: SkillInstallPlan, prompt: bo
     selection, offer = _converge_selection(manifest, plan.skill_packs, lock.skills, lock.offered)
     if offer:
         # Offer a name while at least one of its targets is free.
-        kept = _managed_collisions({}, offer, plan.destination, lock, report=False)
+        kept = _managed_collisions({}, offer, plan.destination, lock)
         free = set(plan.destination)
         offer = [name for name in offer if free - kept.get(_skill_match_key(name), set())]
     accepted: set[str] = set()

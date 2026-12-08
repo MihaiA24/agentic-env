@@ -187,11 +187,7 @@ def exclusive_file_lock(path: Path) -> Iterator[None]:
     try:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
             raise OSError(f"{path}: lock is not a regular file")
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            info(f"Waiting for another agentic-env run to release {path}...")
-            fcntl.flock(fd, fcntl.LOCK_EX)
+        fcntl.flock(fd, fcntl.LOCK_EX)
         yield
     finally:
         os.close(fd)
@@ -377,10 +373,10 @@ def warn(message: str) -> None:
 
 def load_json_object(path: Path) -> dict[str, object] | None:
     """Parsed JSON object; ``{}`` when absent, ``None`` (after a warning) when unusable."""
-    if not path.exists():
-        return {}
     try:
         value = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         warn(f"{path}: unreadable JSON ({exc}); skipped")
         return None

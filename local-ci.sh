@@ -148,34 +148,11 @@ docker image rm "$COMPOSE_PROJECT_NAME-debian-amd64" "$COMPOSE_PROJECT_NAME-arch
 cd "$ROOT"
 printf 'tree %s\ncommit %s\ndate %s\nhost %s\npassed pytest bun-hooks %s\n' \
   "$(tree_hash "$sha")" "$sha" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$host" "$legs" >"$work/$ATTESTATION"
-"$work/venv/bin/python" - "$(git rev-parse --absolute-git-dir)" "$sha" "$work/$ATTESTATION" "$ATTESTATION" <<'PY'
-import fcntl
-import os
-from pathlib import Path
-import subprocess
-import sys
-import tempfile
-
-git_dir, tested, evidence, destination = sys.argv[1:]
-evidence, destination = Path(evidence), Path(destination)
-fd, temporary = tempfile.mkstemp(dir=destination.parent, prefix=f".{destination.name}.")
-staged = Path(temporary)
-try:
-    with os.fdopen(fd, "wb") as stream:
-        stream.write(evidence.read_bytes())
-    # Leave the inode in place so all publishers for this worktree use the same lock.
-    with (Path(git_dir) / f"{destination.name}.lock").open("a+b") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        delta = subprocess.run([
-            "git", "diff", "--quiet", "--no-ext-diff", "--ignore-submodules=none",
-            tested, "HEAD", "--", ".", f":(top,exclude){destination.name}",
-        ])
-        if delta.returncode == 1:
-            sys.exit(f"Checks passed for {tested}, but HEAD changed. Attestation and logs kept in {evidence.parent}")
-        delta.check_returncode()
-        os.replace(staged, destination)
-finally:
-    staged.unlink(missing_ok=True)
-PY
+# Publish only for the tested tree, so an older run never replaces a newer record.
+if ! git diff --quiet --no-ext-diff --ignore-submodules=none "$sha" HEAD -- . ":(top,exclude)$ATTESTATION"; then
+  echo "Checks passed for $sha, but HEAD changed. Attestation and logs kept in $work" >&2
+  exit 1
+fi
+cp "$work/$ATTESTATION" ".$ATTESTATION.$$" && mv -f ".$ATTESTATION.$$" "$ATTESTATION"
 chmod -R u+w "$work" && rm -rf "$work"
 echo "All checks passed. Commit it: git add $ATTESTATION && git commit -m 'chore: attest local checks'"

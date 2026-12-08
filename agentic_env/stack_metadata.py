@@ -16,7 +16,8 @@ from .remote_install_contract import (
 # Reviewed stack release. These are version floors, not pins: install and update
 # fetch the latest release and verify it is at or above the floor. At each
 # review, take the latest stable version and record it here.
-# Reviewed 2026-09-09: OMP v18.1.14 and Codex 0.153.4.
+# Reviewed 2026-09-09: Codex 0.153.4.
+# Reviewed 2026-11-29: OMP v19.3.0, the first that reads no other agent's user config.
 # Reviewed 2026-10-26: Claude 2.1.308.
 # Other floors last reviewed 2026-09-02: Hermes v2026.8.31 and agentmemory 0.9.29.
 HERMES_COMMIT: Final[str] = "29112bef099274229cadff79cdff7bf7b99c4b77"
@@ -25,7 +26,7 @@ HERMES_COMMIT: Final[str] = "29112bef099274229cadff79cdff7bf7b99c4b77"
 # clone of main that fetch downloads the commit's whole history (the repository is
 # ~1.5 GB) as one pack, which GitHub drops mid-transfer.
 HERMES_TAG: Final[str] = "v2026.8.31"
-OMP_VERSION: Final[str] = "18.1.14"
+OMP_VERSION: Final[str] = "19.3.0"
 OPENAI_CODEX_PACKAGE: Final[str] = "@openai/codex@latest"
 CODEBASE_MEMORY_VERSION: Final[str] = "0.9.0"
 # lean-ctx is Rejected (ADR-0009). Reinstall pointer if semantic search need ever

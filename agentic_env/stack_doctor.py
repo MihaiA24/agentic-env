@@ -169,7 +169,9 @@ def _check_agent_config() -> list[Check]:
         Check(
             "config.yml stack contract",
             not missing,
-            ", ".join(missing) if missing else f"{len(cfg.OMP_AGENT_CONFIG_CONTRACT) + len(cfg.OMP_HOOK_FILES)} settings",
+            ", ".join(missing)
+            if missing
+            else f"{len(cfg.OMP_AGENT_CONFIG_CONTRACT) + len(cfg.OMP_HOOK_FILES)} settings",
             "merge DECISIONS_AI_TOOLING.md 'Live wiring' into ~/.omp/agent/config.yml",
         )
     ]
@@ -180,7 +182,11 @@ def _check_agent_config() -> list[Check]:
             detail = "not registered" if not paths else f"registered {len(paths)}x"
             checks.append(Check(f"hook {hook} once", False, detail, "edit extensions: in ~/.omp/agent/config.yml"))
         elif not paths[0].is_file():
-            checks.append(Check(f"hook {hook} once", False, f"{paths[0]} missing", "restore omp/hooks in the agentic-env checkout"))
+            checks.append(
+                Check(
+                    f"hook {hook} once", False, f"{paths[0]} missing", "restore omp/hooks in the agentic-env checkout"
+                )
+            )
         else:
             checks.append(Check(f"hook {hook} once", True, str(paths[0])))
     return checks
@@ -234,20 +240,29 @@ def _check_hermes() -> list[Check]:
     entries = data.get("mcp_servers")
     checks = []
     if entries is not None and not isinstance(entries, dict):
-        checks.append(Check(
-            "hermes mcp_servers", False, "must be an object",
-            f"fix mcp_servers in {label} by hand", mandatory=False,
-        ))
+        checks.append(
+            Check(
+                "hermes mcp_servers",
+                False,
+                "must be an object",
+                f"fix mcp_servers in {label} by hand",
+                mandatory=False,
+            )
+        )
     else:
         for server in cfg.MCP_SERVERS.values():
             entry = f"mcp_servers.{server.name}"
             present = isinstance(entries, dict) and server.name in entries
             drift = cfg.mcp_entry_drift(entries[server.name], server) if present else "missing"
-            checks.append(Check(
-                f"hermes {entry}", not drift, drift or "configured",
-                f"fix {entry} in {label} by hand" if present and drift else FIX_CONFIGURE,
-                mandatory=False,
-            ))
+            checks.append(
+                Check(
+                    f"hermes {entry}",
+                    not drift,
+                    drift or "configured",
+                    f"fix {entry} in {label} by hand" if present and drift else FIX_CONFIGURE,
+                    mandatory=False,
+                )
+            )
 
     memory = data.get("memory")
     for server in cfg.MCP_SERVERS.values():
@@ -255,19 +270,26 @@ def _check_hermes() -> list[Check]:
         if not want:
             continue
         if memory is not None and not isinstance(memory, dict):
-            checks.append(Check(
-                "hermes memory.provider", False, "memory must be an object",
-                f"fix memory in {label} by hand", mandatory=False,
-            ))
+            checks.append(
+                Check(
+                    "hermes memory.provider",
+                    False,
+                    "memory must be an object",
+                    f"fix memory in {label} by hand",
+                    mandatory=False,
+                )
+            )
             continue
         provider = memory.get("provider") if memory else None
-        checks.append(Check(
-            "hermes memory.provider",
-            provider == want,
-            want if provider == want else f"{provider!r}; expected {want!r}",
-            FIX_CONFIGURE if provider is None else f"fix memory.provider in {label} by hand",
-            mandatory=False,
-        ))
+        checks.append(
+            Check(
+                "hermes memory.provider",
+                provider == want,
+                want if provider == want else f"{provider!r}; expected {want!r}",
+                FIX_CONFIGURE if provider is None else f"fix memory.provider in {label} by hand",
+                mandatory=False,
+            )
+        )
     stale = isinstance(entries, dict) and "lean-ctx" in entries
     checks.append(
         Check(

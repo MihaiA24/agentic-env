@@ -95,10 +95,7 @@ def _parse(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--skill-profile",
         default=_DEFAULT_SKILL_PROFILE,
-        help=(
-            "Skill-pack profile name for install-skills-mcps phase. "
-            f"Defaults to '{_DEFAULT_SKILL_PROFILE}'."
-        ),
+        help=(f"Skill-pack profile name for install-skills-mcps phase. Defaults to '{_DEFAULT_SKILL_PROFILE}'."),
     )
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument(

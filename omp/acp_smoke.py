@@ -17,9 +17,14 @@ async def smoke(command: str, live: bool) -> None:
         (workspace / "input.txt").write_text(token, encoding="utf-8")
         with tempfile.TemporaryFile() as stderr:
             process = await asyncio.create_subprocess_exec(
-                command, "acp", "--session-dir", str(workspace / ".sessions"),
-                cwd=workspace, limit=4 * 1024 * 1024,
-                stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+                command,
+                "acp",
+                "--session-dir",
+                str(workspace / ".sessions"),
+                cwd=workspace,
+                limit=4 * 1024 * 1024,
+                stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE,
                 stderr=stderr,
             )
             sequence = 0
@@ -30,10 +35,19 @@ async def smoke(command: str, live: bool) -> None:
                 nonlocal sequence
                 sequence += 1
                 request_id = sequence
-                process.stdin.write((json.dumps({
-                    "jsonrpc": "2.0", "id": request_id,
-                    "method": method, "params": params,
-                }) + "\n").encode())
+                process.stdin.write(
+                    (
+                        json.dumps(
+                            {
+                                "jsonrpc": "2.0",
+                                "id": request_id,
+                                "method": method,
+                                "params": params,
+                            }
+                        )
+                        + "\n"
+                    ).encode()
+                )
                 await process.stdin.drain()
                 while line := await process.stdout.readline():
                     message = json.loads(line)
@@ -55,32 +69,45 @@ async def smoke(command: str, live: bool) -> None:
                 raise RuntimeError(f"OMP exited before replying to {method}")
 
             try:
-                initialized = await request("initialize", {
-                    "protocolVersion": 1,
-                    "clientInfo": {"name": "agentic-env-smoke", "version": "1"},
-                    "clientCapabilities": {
-                        "fs": {"readTextFile": False, "writeTextFile": False},
-                        "terminal": False,
+                initialized = await request(
+                    "initialize",
+                    {
+                        "protocolVersion": 1,
+                        "clientInfo": {"name": "agentic-env-smoke", "version": "1"},
+                        "clientCapabilities": {
+                            "fs": {"readTextFile": False, "writeTextFile": False},
+                            "terminal": False,
+                        },
                     },
-                })
+                )
                 if initialized["protocolVersion"] != 1 or initialized["agentInfo"]["name"] != "omp":
                     raise RuntimeError(f"Unexpected ACP agent: {initialized}")
                 print(f"PASS initialize: omp {initialized['agentInfo']['version']}, ACP v1")
                 session = await request("session/new", {"cwd": directory, "mcpServers": []})
                 session_id = session["sessionId"]
                 selected = {option["id"]: option["currentValue"] for option in session.get("configOptions", [])}
-                print(f"PASS session/new: model={selected.get('model', 'not advertised')}, mode={selected.get('mode', 'not advertised')}")
+                print(
+                    f"PASS session/new: model={selected.get('model', 'not advertised')}, mode={selected.get('mode', 'not advertised')}"
+                )
                 if live:
                     print("Running live read/write check using the current OMP model and credentials...", flush=True)
-                    result = await request("session/prompt", {
-                        "sessionId": session_id,
-                        "prompt": [{"type": "text", "text": (
-                            "Integration smoke check in this disposable project. Use your file tools "
-                            "to read input.txt and create output.txt with exactly the same contents, "
-                            "without adding a newline. Do not run shell commands or change any other "
-                            "files. Reply with the copied contents."
-                        )}],
-                    })
+                    result = await request(
+                        "session/prompt",
+                        {
+                            "sessionId": session_id,
+                            "prompt": [
+                                {
+                                    "type": "text",
+                                    "text": (
+                                        "Integration smoke check in this disposable project. Use your file tools "
+                                        "to read input.txt and create output.txt with exactly the same contents, "
+                                        "without adding a newline. Do not run shell commands or change any other "
+                                        "files. Reply with the copied contents."
+                                    ),
+                                }
+                            ],
+                        },
+                    )
                     if result.get("stopReason") != "end_turn":
                         raise RuntimeError(f"Prompt did not complete: {result}")
                     if (workspace / "input.txt").read_text(encoding="utf-8") != token:
@@ -105,7 +132,9 @@ async def smoke(command: str, live: bool) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--omp", default=shutil.which("omp"), help="Absolute OMP executable (default: PATH lookup)")
-    parser.add_argument("--live", action="store_true", help="Use current model credentials/quota to exercise file tools and streaming")
+    parser.add_argument(
+        "--live", action="store_true", help="Use current model credentials/quota to exercise file tools and streaming"
+    )
     args = parser.parse_args()
     if not args.omp:
         parser.error("omp is not on PATH; install OMP or supply --omp")

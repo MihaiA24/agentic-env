@@ -22,7 +22,6 @@ from agentic_env import install_skills_mcps, skill_drift, skill_lock
 
 
 class InstallSkillsMcpsTests(unittest.TestCase):
-
     def test_load_skill_pack_config_rejects_invalid_profiles_and_duplicates(self) -> None:
         invalid_profiles = {
             "packs": [
@@ -56,8 +55,7 @@ class InstallSkillsMcpsTests(unittest.TestCase):
             {"name": "tdd", "renames": {"GLOSSARY.md": "/tmp/CONTEXT.md"}},
         ]
         invalid_skills = [
-            {"packs": [{"name": "mattpocock", "source": "./skills", "skills": [skill]}]}
-            for skill in escaping_paths
+            {"packs": [{"name": "mattpocock", "source": "./skills", "skills": [skill]}]} for skill in escaping_paths
         ]
 
         for payload in (invalid_profiles, invalid_duplicates, *invalid_skills):
@@ -101,9 +99,7 @@ class InstallSkillsMcpsTests(unittest.TestCase):
             )
             self.assertEqual(pack_selection.unknown, ("missing",))
 
-            agent_selection = install_skills_mcps._parse_skill_agents([
-                "hermes,claude,ghost"
-            ])
+            agent_selection = install_skills_mcps._parse_skill_agents(["hermes,claude,ghost"])
             self.assertEqual(agent_selection.selected, ("hermes", "claude"))
             self.assertEqual(agent_selection.unknown, ("ghost",))
 
@@ -148,14 +144,15 @@ class InstallSkillsMcpsTests(unittest.TestCase):
                 )
                 npx.chmod(0o755)
                 (root / "npm").symlink_to(npx)
-                with patch.dict(os.environ, {
-                    "PATH": temp,
-                    "SKILLS_TEST_VERSION": version,
-                    "SKILLS_TEST_STATUS": str(status),
-                }):
-                    result = install_skills_mcps._install_skill_package(
-                        "example/pack#v1", ["example"], ("claude",)
-                    )
+                with patch.dict(
+                    os.environ,
+                    {
+                        "PATH": temp,
+                        "SKILLS_TEST_VERSION": version,
+                        "SKILLS_TEST_STATUS": str(status),
+                    },
+                ):
+                    result = install_skills_mcps._install_skill_package("example/pack#v1", ["example"], ("claude",))
                 self.assertEqual(result, expected)
                 self.assertEqual((root / "installed").exists(), expected)
 
@@ -234,12 +231,17 @@ class InstallSkillsMcpsTests(unittest.TestCase):
             with self.subTest(source=source, upstream=upstream):
                 partial = load({"name": "pack", "source": source, "upstream": upstream})
                 assert partial is not None
-                self.assertEqual(partial.source("pack"), str((partial.config_path.parent / source[2:]).resolve()) if source.startswith("./") else source)
+                self.assertEqual(
+                    partial.source("pack"),
+                    str((partial.config_path.parent / source[2:]).resolve()) if source.startswith("./") else source,
+                )
                 self.assertIsNone(partial.packs["pack"].upstream)
 
         for scope in ("/tmp/skills", "C:skills", "skills/../../outside"):
             with self.subTest(scope=scope):
-                self.assertIsNone(load({"name": "pack", "source": "./v", "upstream": {"repo": "o/r", "ref": "a", "path": scope}}))
+                self.assertIsNone(
+                    load({"name": "pack", "source": "./v", "upstream": {"repo": "o/r", "ref": "a", "path": scope}})
+                )
 
     @patch("agentic_env.install_skills_mcps._validate_remote_contract", return_value=True)
     @patch("agentic_env.install_skills_mcps._install_skills", return_value=True)
@@ -286,17 +288,19 @@ class InstallSkillsMcpsTests(unittest.TestCase):
             # A pack without a roster cannot vouch for names, so they are forwarded.
             config = Path(temp) / "skill-packs.json"
             config.write_text(
-                json.dumps({"packs": [
-                    {"name": "rostered", "source": "o/r#v1", "aliases": ["rostered"], "skills": ["tdd"]},
-                    {"name": "open", "source": "o/open#v1", "aliases": ["open"]},
-                ]}),
+                json.dumps(
+                    {
+                        "packs": [
+                            {"name": "rostered", "source": "o/r#v1", "aliases": ["rostered"], "skills": ["tdd"]},
+                            {"name": "open", "source": "o/open#v1", "aliases": ["open"]},
+                        ]
+                    }
+                ),
                 encoding="utf-8",
             )
             argv = ["--skill-config", str(config), "--skill-pack", "rostered,open", "--skill", "tdd,custom"]
             self.assertEqual(install_skills_mcps.main([*argv, "--yes"]), 0)
-            self.assertEqual(
-                mock_install_skills.call_args.args[1], {"rostered": ["tdd"], "open": ["tdd", "custom"]}
-            )
+            self.assertEqual(mock_install_skills.call_args.args[1], {"rostered": ["tdd"], "open": ["tdd", "custom"]})
 
     @patch("agentic_env.install_skills_mcps._validate_remote_contract", return_value=True)
     @patch("agentic_env.install_skills_mcps._install_codebase_memory", return_value=True)
@@ -331,9 +335,7 @@ class InstallSkillsMcpsTests(unittest.TestCase):
                 "rostered": install_skills_mcps.SkillPack(
                     "rostered", "owner/rostered#v1", "rostered skills", ("tdd", "grilling")
                 ),
-                "open": install_skills_mcps.SkillPack(
-                    "open", "owner/open#v1", "open skills", ()
-                ),
+                "open": install_skills_mcps.SkillPack("open", "owner/open#v1", "open skills", ()),
             },
             aliases={},
             profiles={},
@@ -352,9 +354,7 @@ class InstallSkillsMcpsTests(unittest.TestCase):
 
     @patch("agentic_env.install_skills_mcps.choose", return_value=["caveman/", "caveman/caveman"])
     def test_picker_pack_row_overrides_individual_rows(self, _choose) -> None:
-        manifest = install_skills_mcps.load_skill_manifest(
-            install_skills_mcps.SKILL_PACK_CONFIG_PATH
-        )
+        manifest = install_skills_mcps.load_skill_manifest(install_skills_mcps.SKILL_PACK_CONFIG_PATH)
         assert manifest is not None
         self.assertEqual(
             install_skills_mcps._pick_skills(manifest, []),
@@ -392,10 +392,7 @@ class InstallSkillsMcpsTests(unittest.TestCase):
             )
             self.assertEqual(status, 0, output.decode("utf-8", "replace"))
             self.assertEqual({path.name for path in destination.iterdir()}, {"writing-for-agents"})
-            source = (
-                install_skills_mcps.SKILL_PACK_CONFIG_PATH.parent
-                / "vendored/mattpocock/skills/writing-for-agents"
-            )
+            source = install_skills_mcps.SKILL_PACK_CONFIG_PATH.parent / "vendored/mattpocock/skills/writing-for-agents"
             for name in ("SKILL.md", "SKILL-MECHANICS.md"):
                 self.assertEqual(
                     (destination / "writing-for-agents" / name).read_bytes(),
@@ -503,9 +500,7 @@ class InstallSkillsMcpsTests(unittest.TestCase):
                 self.assertEqual(backup.read_bytes(), "my own rules \u00e9\n".encode("latin-1"))
 
     def test_directory_install_copies_assets_and_refuses_collisions_before_writing(self) -> None:
-        manifest = install_skills_mcps.load_skill_manifest(
-            install_skills_mcps.SKILL_PACK_CONFIG_PATH
-        )
+        manifest = install_skills_mcps.load_skill_manifest(install_skills_mcps.SKILL_PACK_CONFIG_PATH)
         assert manifest is not None
 
         with tempfile.TemporaryDirectory() as temp:
@@ -559,9 +554,7 @@ class InstallSkillsMcpsTests(unittest.TestCase):
             )
 
     def test_directory_install_fetches_pinned_remote_packs_without_npm(self) -> None:
-        manifest = install_skills_mcps.load_skill_manifest(
-            install_skills_mcps.SKILL_PACK_CONFIG_PATH
-        )
+        manifest = install_skills_mcps.load_skill_manifest(install_skills_mcps.SKILL_PACK_CONFIG_PATH)
         assert manifest is not None
         upstream = manifest.packs["caveman"].upstream
         assert upstream is not None and upstream.path is not None
@@ -585,9 +578,7 @@ class InstallSkillsMcpsTests(unittest.TestCase):
             ):
                 self.assertTrue(install(manifest, selection, destination))
             self.assertEqual(fetched, [(upstream.repo, upstream.ref, False)])
-            self.assertEqual(
-                {path.name for path in destination.iterdir()}, {"tdd", "caveman", "caveman-commit"}
-            )
+            self.assertEqual({path.name for path in destination.iterdir()}, {"tdd", "caveman", "caveman-commit"})
             self.assertEqual(
                 (destination / "caveman-commit" / "SKILL.md").read_text(encoding="utf-8"),
                 "caveman-commit",
@@ -599,23 +590,15 @@ class InstallSkillsMcpsTests(unittest.TestCase):
             self.assertFalse(failed.exists())
 
     def test_directory_mode_rejects_global_agent_and_mcp_selections(self) -> None:
-        manifest = install_skills_mcps.load_skill_manifest(
-            install_skills_mcps.SKILL_PACK_CONFIG_PATH
-        )
+        manifest = install_skills_mcps.load_skill_manifest(install_skills_mcps.SKILL_PACK_CONFIG_PATH)
         assert manifest is not None
-        for conflicting in (
-            ["--skill-agent", "claude"], ["--mcp", "agentmemory"], ["--all-mcps"], ["--agent-rules"]
-        ):
+        for conflicting in (["--skill-agent", "claude"], ["--mcp", "agentmemory"], ["--all-mcps"], ["--agent-rules"]):
             with self.subTest(conflicting=conflicting):
                 args = install_skills_mcps._parse(["--skills-dir", "skills", *conflicting])
-                self.assertIsNone(
-                    install_skills_mcps._build_install_plan(args, manifest)
-                )
+                self.assertIsNone(install_skills_mcps._build_install_plan(args, manifest))
 
     def test_replay_command_round_trips_or_reports_nothing(self) -> None:
-        manifest = install_skills_mcps.load_skill_manifest(
-            install_skills_mcps.SKILL_PACK_CONFIG_PATH
-        )
+        manifest = install_skills_mcps.load_skill_manifest(install_skills_mcps.SKILL_PACK_CONFIG_PATH)
         assert manifest is not None
         replay = install_skills_mcps._replay_command
 
@@ -626,9 +609,7 @@ class InstallSkillsMcpsTests(unittest.TestCase):
             plan = install_skills_mcps._build_install_plan(args, manifest)
             assert plan is not None
             self.assertEqual(
-                install_skills_mcps._resolve_pack_skills(
-                    manifest, list(plan.skill_packs), list(plan.skill_names)
-                ),
+                install_skills_mcps._resolve_pack_skills(manifest, list(plan.skill_packs), list(plan.skill_names)),
                 selection,
             )
             if selection:
@@ -667,18 +648,14 @@ class InstallSkillsMcpsTests(unittest.TestCase):
             profiles={},
             config_path=Path("my project's manifest.json"),
         )
-        self.assertIsNone(
-            replay(open_manifest, {"rostered": ["tdd"], "open": []}, ("claude",), False, False)
-        )
+        self.assertIsNone(replay(open_manifest, {"rostered": ["tdd"], "open": []}, ("claude",), False, False))
         assert_replays(open_manifest, {"open": []}, ("claude",), False, False)
 
     def test_guided_pty_run_with_everything_cleared_installs_nothing(self) -> None:
         """Drive the real pickers through a pseudo-terminal: clear every skill and
         MCP with `a`, decline the agent rules -> four skips, exit 0. Clearing the
         skills also drops the agent picker; installers are stubbed to fail if reached."""
-        manifest = install_skills_mcps.load_skill_manifest(
-            install_skills_mcps.SKILL_PACK_CONFIG_PATH
-        )
+        manifest = install_skills_mcps.load_skill_manifest(install_skills_mcps.SKILL_PACK_CONFIG_PATH)
         assert manifest is not None
         output, status = _run_in_pty(
             _GUIDED_CHILD,
@@ -695,8 +672,10 @@ class InstallSkillsMcpsTests(unittest.TestCase):
         self.assertNotIn("INSTALL-CALLED", text)
         self.assertNotIn("which agents?", text)
         for line in (
-            "skill packs: skipped", "codebase-memory-mcp: skipped",
-            "agentmemory: skipped", "agent rules: skipped",
+            "skill packs: skipped",
+            "codebase-memory-mcp: skipped",
+            "agentmemory: skipped",
+            "agent rules: skipped",
         ):
             self.assertIn(line, text)
         for pack in manifest.packs.values():
@@ -730,11 +709,14 @@ class ConvergeTests(unittest.TestCase):
         self.root = Path(temporary.name).resolve()
         self.store = self.root / "skills"
         for active in (
-            patch.dict(os.environ, {
-                "XDG_STATE_HOME": str(self.root / "state"),
-                "CLAUDE_CONFIG_DIR": str(self.root / "claude"),
-                "HERMES_HOME": str(self.root / "hermes"),
-            }),
+            patch.dict(
+                os.environ,
+                {
+                    "XDG_STATE_HOME": str(self.root / "state"),
+                    "CLAUDE_CONFIG_DIR": str(self.root / "claude"),
+                    "HERMES_HOME": str(self.root / "hermes"),
+                },
+            ),
             patch.object(Path, "home", return_value=self.root),
             patch.object(skill_lock, "CANONICAL_SKILL_ROOT", self.store),
             # No global skills binary: nothing to self-update.
@@ -747,9 +729,7 @@ class ConvergeTests(unittest.TestCase):
                 "local": install_skills_mcps.SkillPack(
                     "local", "./vendored/local/skills", "local skills", ("tdd", "grilling")
                 ),
-                "remote": install_skills_mcps.SkillPack(
-                    "remote", "Owner/Remote#v1", "remote skills", ("caveman",)
-                ),
+                "remote": install_skills_mcps.SkillPack("remote", "Owner/Remote#v1", "remote skills", ("caveman",)),
             },
             aliases={"local": "local", "remote": "remote"},
             profiles={"default": ("local",)},
@@ -764,9 +744,7 @@ class ConvergeTests(unittest.TestCase):
     def converge(self, *, prompt: bool, picked: list[str] | None = None, install_effect=None) -> tuple[int, dict]:
         """Run the converge flow with stubbed installers; returns (status, selection)."""
         plan = install_skills_mcps._build_install_plan(
-            install_skills_mcps._parse(
-                ["--converge", "--skill-profile", "default", "--skill-agent", "claude"]
-            ),
+            install_skills_mcps._parse(["--converge", "--skill-profile", "default", "--skill-agent", "claude"]),
             self.manifest,
         )
         assert plan is not None
@@ -775,9 +753,15 @@ class ConvergeTests(unittest.TestCase):
             if picked is not None
             else patch.object(install_skills_mcps, "choose", side_effect=AssertionError("prompted"))
         )
-        with choose, patch.object(
-            install_skills_mcps, "_install_skills", return_value=True, side_effect=install_effect,
-        ) as install:
+        with (
+            choose,
+            patch.object(
+                install_skills_mcps,
+                "_install_skills",
+                return_value=True,
+                side_effect=install_effect,
+            ) as install,
+        ):
             status = install_skills_mcps._converge(self.manifest, plan, prompt=prompt)
         return status, install.call_args.args[1] if install.called else {}
 
@@ -830,9 +814,7 @@ class ConvergeTests(unittest.TestCase):
         ):
             install_skills_mcps._converge(
                 self.manifest,
-                install_skills_mcps._build_install_plan(
-                    install_skills_mcps._parse(["--converge"]), self.manifest
-                ),
+                install_skills_mcps._build_install_plan(install_skills_mcps._parse(["--converge"]), self.manifest),
                 prompt=True,
             )
         install.assert_not_called()
@@ -1009,7 +991,6 @@ def _run_in_pty(
         os.close(fd)
         _, status = os.waitpid(pid, 0)
     return output, os.waitstatus_to_exitcode(status)
-
 
 
 if __name__ == "__main__":

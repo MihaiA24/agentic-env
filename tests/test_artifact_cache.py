@@ -1,4 +1,5 @@
 """Real subprocess/HTTP coverage: immutable downloads, not installed-stack reuse."""
+
 from __future__ import annotations
 
 import hashlib
@@ -70,12 +71,19 @@ class ArtifactCacheTests(unittest.TestCase):
         target = self.root / home
         target.mkdir()
         process = subprocess.Popen(
-            [sys.executable, "-c", DRIVE,
-             f"http://127.0.0.1:{self.server.server_port}{path}",
-             hashlib.sha256(body).hexdigest(), "immutable" if immutable else "floating"],
+            [
+                sys.executable,
+                "-c",
+                DRIVE,
+                f"http://127.0.0.1:{self.server.server_port}{path}",
+                hashlib.sha256(body).hexdigest(),
+                "immutable" if immutable else "floating",
+            ],
             cwd=ROOT,
             env={**os.environ, "HOME": str(target), "AGENTIC_ARTIFACT_CACHE": str(self.cache)},
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
         )
         self.addCleanup(self.stop, process)
         return process

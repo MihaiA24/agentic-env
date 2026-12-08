@@ -38,17 +38,11 @@ def validate_remote_contract_reference(
 
     if pinned:
         if kind == REMOTE_KIND_NPM and not _is_pinned_npm_package(reference):
-            warn(
-                f"[{scope}] {label}: pinned npm package must include an explicit version, "
-                f"found '{reference}'."
-            )
+            warn(f"[{scope}] {label}: pinned npm package must include an explicit version, found '{reference}'.")
             return False
 
         if kind == REMOTE_KIND_SCRIPT and not is_valid_sha256(expected_sha256):
-            warn(
-                f"[{scope}] {label}: pinned script requires a 64-char hex sha256 checksum, "
-                f"found '{expected_sha256}'."
-            )
+            warn(f"[{scope}] {label}: pinned script requires a 64-char hex sha256 checksum, found '{expected_sha256}'.")
             return False
 
         return True

@@ -8,7 +8,10 @@ import tempfile
 import unittest
 
 
-SCRIPT = Path(__file__).resolve().parents[1] / "agentic_env/vendored/mattpocock/skills/code-review/scripts/review_snapshot.py"
+SCRIPT = (
+    Path(__file__).resolve().parents[1]
+    / "agentic_env/vendored/mattpocock/skills/code-review/scripts/review_snapshot.py"
+)
 
 
 class ReviewSnapshotTests(unittest.TestCase):
@@ -20,15 +23,29 @@ class ReviewSnapshotTests(unittest.TestCase):
 
             def git(*args: str) -> bytes:
                 return subprocess.check_output(
-                    ["git", "-C", str(repo), "-c", "user.name=Snapshot Test",
-                     "-c", "user.email=snapshot@example.invalid", "-c", "commit.gpgsign=false",
-                     "-c", "core.hooksPath=/dev/null", *args], stderr=subprocess.PIPE,
+                    [
+                        "git",
+                        "-C",
+                        str(repo),
+                        "-c",
+                        "user.name=Snapshot Test",
+                        "-c",
+                        "user.email=snapshot@example.invalid",
+                        "-c",
+                        "commit.gpgsign=false",
+                        "-c",
+                        "core.hooksPath=/dev/null",
+                        *args,
+                    ],
+                    stderr=subprocess.PIPE,
                 )
 
             def snapshot(destination: Path, *args: str) -> subprocess.CompletedProcess:
                 return subprocess.run(
                     [sys.executable, str(SCRIPT), *args, "--output", str(destination)],
-                    cwd=repo, capture_output=True, text=True,
+                    cwd=repo,
+                    capture_output=True,
+                    text=True,
                 )
 
             git("init", "-q")

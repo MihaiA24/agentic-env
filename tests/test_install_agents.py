@@ -20,9 +20,7 @@ from agentic_env import install_agents
 class InstallHermesTests(unittest.TestCase):
     @patch("agentic_env.install_agents.run_remote_script")
     @patch("agentic_env.install_agents.cmd_version_at_least", return_value=True)
-    def test_version_at_or_above_floor_is_left_alone(
-        self, at_least, remote_script, exists, warn
-    ) -> None:
+    def test_version_at_or_above_floor_is_left_alone(self, at_least, remote_script, exists, warn) -> None:
         self.assertTrue(install_agents._install_hermes(True))
         remote_script.assert_not_called()
 
@@ -59,9 +57,7 @@ class HermesCheckoutExistsTests(unittest.TestCase):
 @patch("agentic_env.install_agents._install_omp", return_value=True)
 @patch("agentic_env.install_agents._install_claude", return_value=True)
 class InstallCodexFailureTests(unittest.TestCase):
-    def test_failed_npm_install_fails_codex_and_later_steps_still_run(
-        self, claude, omp, hermes, contract
-    ) -> None:
+    def test_failed_npm_install_fails_codex_and_later_steps_still_run(self, claude, omp, hermes, contract) -> None:
         with tempfile.TemporaryDirectory() as temp:
             npm = Path(temp) / "npm"
             npm.write_text(f"#!{sys.executable}\nimport sys\nsys.exit(1)\n", encoding="utf-8")
@@ -146,8 +142,7 @@ class InstallOmpReleaseTests(unittest.TestCase):
     def publish(self, version: str = "99.0.0", *, digest: str | None = None) -> bytes:
         binary = f"#!/bin/sh\necho omp/{version}\n".encode()
         sums = (
-            f"{'0' * 64}  omp-windows-x64.exe\n"
-            f"{digest or hashlib.sha256(binary).hexdigest()}  {self.asset}\n"
+            f"{'0' * 64}  omp-windows-x64.exe\n{digest or hashlib.sha256(binary).hexdigest()}  {self.asset}\n"
         ).encode()
         download = f"/releases/download/{self.TAG}"
         self.server.routes.update(
@@ -168,9 +163,7 @@ class InstallOmpReleaseTests(unittest.TestCase):
         # Includes .omp.* temporaries: a failed install must leave none behind.
         return sorted(os.listdir(self.bin)) if self.bin.exists() else []
 
-    def test_installs_latest_tag_verified_against_published_checksums(
-        self, warn, ok, info
-    ) -> None:
+    def test_installs_latest_tag_verified_against_published_checksums(self, warn, ok, info) -> None:
         binary = self.publish()
         # No omp on PATH: --update takes the fresh install.
         with patch.dict(os.environ, {"PATH": str(self.bin)}):
@@ -198,10 +191,13 @@ class InstallOmpReleaseTests(unittest.TestCase):
                 self.TAG = tag
                 binary = self.publish(tag.removeprefix("v"))
                 destination = self.bin.parent / f"fresh-{number}"
-                with patch.dict(os.environ, {
-                    "PI_INSTALL_DIR": str(destination),
-                    "PATH": f"{destination}{os.pathsep}{os.environ['PATH']}",
-                }):
+                with patch.dict(
+                    os.environ,
+                    {
+                        "PI_INSTALL_DIR": str(destination),
+                        "PATH": f"{destination}{os.pathsep}{os.environ['PATH']}",
+                    },
+                ):
                     self.assertTrue(install_agents._install_omp_release())
                 self.assertEqual((destination / "omp").read_bytes(), binary)
             self.assertEqual(self.paths().count("/releases/latest"), 4)
@@ -219,9 +215,7 @@ class InstallOmpReleaseTests(unittest.TestCase):
         self.assertEqual(installed.read_bytes(), previous)
         self.assertEqual(sorted(p.name for p in self.bin.iterdir()), ["omp"])
 
-    def test_shadowed_or_missing_path_omp_fails_without_touching_it(
-        self, warn, ok, info
-    ) -> None:
+    def test_shadowed_or_missing_path_omp_fails_without_touching_it(self, warn, ok, info) -> None:
         # A different omp first on PATH fails even when it meets the floor.
         empty_dir = self.bin.parent / "empty"
         empty_dir.mkdir()
@@ -280,9 +274,7 @@ class InstallOmpReleaseTests(unittest.TestCase):
                 self.assertEqual(installed.stat().st_mode & 0o777, 0o755)
                 self.assertEqual(self.installed_entries(), ["omp"])
 
-    def test_rejects_redirect_that_is_not_a_stable_release_tag(
-        self, warn, ok, info
-    ) -> None:
+    def test_rejects_redirect_that_is_not_a_stable_release_tag(self, warn, ok, info) -> None:
         for target in (
             f"{self.base}/tag/{self.TAG}-rc.1",
             f"{self.base}/tag/{self.TAG}/extra",
@@ -330,7 +322,7 @@ class UpdateTests(unittest.TestCase):
         script = self.bin / name
         script.write_text(
             f'#!/bin/sh\necho "{name} $*" >> {shlex.quote(str(self.log))}\n'
-            f"[ \"$1\" = {shlex.quote(fail)} ] && exit 1\necho {name}: warning >&2\n"
+            f'[ "$1" = {shlex.quote(fail)} ] && exit 1\necho {name}: warning >&2\n'
             f"printf '%s\\n' {shlex.quote(output)}\n"
         )
         script.chmod(0o755)

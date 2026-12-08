@@ -31,43 +31,20 @@ class StackMetadataTests(unittest.TestCase):
         )
 
     def test_install_modules_reference_canonical_metadata(self) -> None:
-        assert (
-            install_agents._REMOTE_INSTALL_CONTRACT
-            is stack_metadata.AGENTS_INSTALL_REMOTE_CONTRACT
-        )
-        assert (
-            install_skills_mcps._REMOTE_INSTALL_CONTRACT
-            is stack_metadata.SKILLS_INSTALL_REMOTE_CONTRACT
-        )
+        assert install_agents._REMOTE_INSTALL_CONTRACT is stack_metadata.AGENTS_INSTALL_REMOTE_CONTRACT
+        assert install_skills_mcps._REMOTE_INSTALL_CONTRACT is stack_metadata.SKILLS_INSTALL_REMOTE_CONTRACT
 
         assert install_agents.HERMES_INSTALL_URL == stack_metadata.HERMES_INSTALL_URL
-        assert (
-            install_agents.OPENAI_CODEX_PACKAGE == stack_metadata.OPENAI_CODEX_PACKAGE
-        )
+        assert install_agents.OPENAI_CODEX_PACKAGE == stack_metadata.OPENAI_CODEX_PACKAGE
         assert install_agents.CLAUDE_INSTALL_URL == stack_metadata.CLAUDE_INSTALL_URL
-        assert (
-            install_skills_mcps.SKILL_AGENT_LOOKUP == stack_metadata.SKILL_AGENT_LOOKUP
-        )
-        assert (
-            install_skills_mcps.SKILL_AGENT_CLI_NAMES
-            == stack_metadata.SKILL_AGENT_CLI_NAMES
-        )
+        assert install_skills_mcps.SKILL_AGENT_LOOKUP == stack_metadata.SKILL_AGENT_LOOKUP
+        assert install_skills_mcps.SKILL_AGENT_CLI_NAMES == stack_metadata.SKILL_AGENT_CLI_NAMES
         assert install_skills_mcps.SKILL_AGENTS == stack_metadata.SKILL_AGENTS
-        assert (
-            install_skills_mcps.SKILLS_CLI_PACKAGE == stack_metadata.SKILLS_CLI_PACKAGE
-        )
-        assert (
-            install_skills_mcps.AGENTMEMORY_NPM_PACKAGE
-            == stack_metadata.AGENTMEMORY_NPM_PACKAGE
-        )
-        assert (
-            install_skills_mcps.CODEBASE_MEMORY_ARCHIVES
-            is stack_metadata.CODEBASE_MEMORY_ARCHIVES
-        )
+        assert install_skills_mcps.SKILLS_CLI_PACKAGE == stack_metadata.SKILLS_CLI_PACKAGE
+        assert install_skills_mcps.AGENTMEMORY_NPM_PACKAGE == stack_metadata.AGENTMEMORY_NPM_PACKAGE
+        assert install_skills_mcps.CODEBASE_MEMORY_ARCHIVES is stack_metadata.CODEBASE_MEMORY_ARCHIVES
 
-        assert (
-            configure_agent_mcps.AGENT_CHOICES == stack_metadata.CONFIGURE_AGENT_CHOICES
-        )
+        assert configure_agent_mcps.AGENT_CHOICES == stack_metadata.CONFIGURE_AGENT_CHOICES
 
     def test_update_reaches_latest_agents_but_keeps_hermes_pinned(self) -> None:
         for argv, update in ((["--all", "--yes"], False), (["--all", "--update", "--yes"], True)):
@@ -98,9 +75,7 @@ class StackMetadataTests(unittest.TestCase):
                     "agentic_env.install_agents._hermes_checkout_exists",
                     return_value=checkout_exists,
                 ),
-                patch(
-                    "agentic_env.install_agents.run_remote_script", return_value=True
-                ) as remote,
+                patch("agentic_env.install_agents.run_remote_script", return_value=True) as remote,
             ):
                 assert install_agents._install_hermes(True) is True
                 assert remote.call_args.kwargs["interpreter_args"] == [

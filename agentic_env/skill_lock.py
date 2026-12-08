@@ -174,7 +174,5 @@ def _tree_id(folder: Path) -> str | None:
             raise OSError(f"{entry.path}: unsupported file type in skill tree")
     if not entries:
         return None
-    body = b"".join(
-        b"%s %s\0%s" % (mode, name.removesuffix(b"/"), oid) for name, mode, oid in sorted(entries)
-    )
+    body = b"".join(b"%s %s\0%s" % (mode, name.removesuffix(b"/"), oid) for name, mode, oid in sorted(entries))
     return _git_object(b"tree", body).hex()

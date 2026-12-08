@@ -47,9 +47,7 @@ class CopySkillTests(unittest.TestCase):
                         {p.relative_to(installed) for p in installed.rglob("*") if p.is_file()},
                     )
                     for relative in files:
-                        self.assertEqual(
-                            (installed / relative).read_bytes(), (source / relative).read_bytes()
-                        )
+                        self.assertEqual((installed / relative).read_bytes(), (source / relative).read_bytes())
                         self.assertEqual(
                             (installed / relative).stat().st_mode & 0o111,
                             (source / relative).stat().st_mode & 0o111,
@@ -67,9 +65,7 @@ class CopySkillTests(unittest.TestCase):
             unrelated.write_text("Keep me", encoding="utf-8")
             result = self.copy(destination)
             self.assertNotEqual(result.returncode, 0)
-            self.assertEqual(
-                {p.name for p in destination.iterdir()}, {"writing-for-agents", "notes.txt"}
-            )
+            self.assertEqual({p.name for p in destination.iterdir()}, {"writing-for-agents", "notes.txt"})
             self.assertEqual(local_skill.read_text(encoding="utf-8"), "Local edits")
             self.assertEqual(unrelated.read_text(encoding="utf-8"), "Keep me")
 

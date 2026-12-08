@@ -64,9 +64,12 @@ class VerifierSafetyTests(unittest.TestCase):
         uv = binaries / "uv"
         uv.write_text(f"#!{sys.executable}\n" + _STORAGE_PROBE, encoding="utf-8")
         uv.chmod(0o755)
-        environment = patch.dict(os.environ, {
-            "PATH": str(binaries) + os.pathsep + os.environ.get("PATH", os.defpath),
-        })
+        environment = patch.dict(
+            os.environ,
+            {
+                "PATH": str(binaries) + os.pathsep + os.environ.get("PATH", os.defpath),
+            },
+        )
         environment.start()
         self.addCleanup(environment.stop)
         self.seed_current_workspace()
@@ -77,12 +80,23 @@ class VerifierSafetyTests(unittest.TestCase):
         python = self.data / "venv/bin/python"
         python.parent.mkdir(parents=True, exist_ok=True)
         python.write_text("fixture interpreter\n", encoding="utf-8")
-        (self.base / "owner.json").write_text(json.dumps({
-            "checkout": str(self.root), "profile": self.control.PROFILE,
-        }), encoding="utf-8")
-        (self.data / "build.json").write_text(json.dumps({
-            "fingerprint": self.control.fingerprint(),
-        }), encoding="utf-8")
+        (self.base / "owner.json").write_text(
+            json.dumps(
+                {
+                    "checkout": str(self.root),
+                    "profile": self.control.PROFILE,
+                }
+            ),
+            encoding="utf-8",
+        )
+        (self.data / "build.json").write_text(
+            json.dumps(
+                {
+                    "fingerprint": self.control.fingerprint(),
+                }
+            ),
+            encoding="utf-8",
+        )
 
     def invoke(self, *arguments: str) -> tuple[int, str, str]:
         stdout, stderr = io.StringIO(), io.StringIO()
@@ -109,9 +123,12 @@ class VerifierSafetyTests(unittest.TestCase):
 
     def test_foreign_ownership_refuses_launch_drive_and_cleanup(self) -> None:
         owner_path = self.base / "owner.json"
-        foreign_record = json.dumps({
-            "checkout": str(self.temporary / "other-checkout"), "profile": self.control.PROFILE,
-        })
+        foreign_record = json.dumps(
+            {
+                "checkout": str(self.temporary / "other-checkout"),
+                "profile": self.control.PROFILE,
+            }
+        )
         owner_path.write_text(foreign_record, encoding="utf-8")
         keep = self.data / "keep.txt"
         keep.write_bytes(b"foreign workspace\n")
@@ -120,8 +137,7 @@ class VerifierSafetyTests(unittest.TestCase):
         cache = self.base / "cache/keep.txt"
         cache.parent.mkdir()
         cache.write_bytes(b"foreign cache\n")
-        for arguments in (("launch",), ("drive", "copy"), ("cleanup", "--dry-run"),
-                          ("cleanup",), ("doctor",)):
+        for arguments in (("launch",), ("drive", "copy"), ("cleanup", "--dry-run"), ("cleanup",), ("doctor",)):
             with self.subTest(arguments=arguments):
                 self.assertEqual(self.invoke(*arguments)[0], 1)
                 self.assertEqual(owner_path.read_text(encoding="utf-8"), foreign_record)
@@ -134,18 +150,37 @@ class VerifierSafetyTests(unittest.TestCase):
         # Establish that the child probe really writes on an ordinary launch.
         self.assertEqual(self.invoke("launch")[0], 0)
         self.assertEqual((self.base / "cache/uv/child-wrote.txt").read_text(), "child data\n")
-        paths = [self.root / ".verifier", self.base, self.data, self.evidence,
-                 self.base / "cache", self.base / "cache/uv", self.base / "cache/npm",
-                 self.base / "cache/python", self.data / "home", self.data / "home/.config",
-                 self.data / "home/.local/share", self.data / "home/.npmrc", self.data / "skills",
-                 self.data / "venv", self.data / "npm", self.data / "tools", self.data / "bin",
-                 self.data / "home/.jetbrains", self.data / "home/.jetbrains/acp.json",
-                 self.data / "home/.jetbrains/acp.json.agentic-env.bak",
-                 self.data / "home/.t3", self.data / "home/.t3/userdata",
-                 self.data / "home/.t3/userdata/settings.json",
-                 self.data / "home/.t3/userdata/settings.json.agentic-env.bak",
-                 self.data / "acp", self.data / "acp/pycharm.json", self.data / "acp/t3code.json",
-                 self.base / "owner.json", self.base / "lock"]
+        paths = [
+            self.root / ".verifier",
+            self.base,
+            self.data,
+            self.evidence,
+            self.base / "cache",
+            self.base / "cache/uv",
+            self.base / "cache/npm",
+            self.base / "cache/python",
+            self.data / "home",
+            self.data / "home/.config",
+            self.data / "home/.local/share",
+            self.data / "home/.npmrc",
+            self.data / "skills",
+            self.data / "venv",
+            self.data / "npm",
+            self.data / "tools",
+            self.data / "bin",
+            self.data / "home/.jetbrains",
+            self.data / "home/.jetbrains/acp.json",
+            self.data / "home/.jetbrains/acp.json.agentic-env.bak",
+            self.data / "home/.t3",
+            self.data / "home/.t3/userdata",
+            self.data / "home/.t3/userdata/settings.json",
+            self.data / "home/.t3/userdata/settings.json.agentic-env.bak",
+            self.data / "acp",
+            self.data / "acp/pycharm.json",
+            self.data / "acp/t3code.json",
+            self.base / "owner.json",
+            self.base / "lock",
+        ]
         for index, link in enumerate(paths):
             with self.subTest(path=link.relative_to(self.root)):
                 self.seed_current_workspace()
@@ -162,10 +197,13 @@ class VerifierSafetyTests(unittest.TestCase):
                 link.parent.mkdir(parents=True, exist_ok=True)
                 link.symlink_to(keep if is_file else foreign, target_is_directory=not is_file)
                 try:
-                    for arguments in (("launch",), ("drive", "copy"),
-                                      ("drive", "configure-acp", "--client", "pycharm", "--client", "t3code"),
-                                      ("drive", "configure-acp", "--client", "pycharm", "--mode", "export"),
-                                      ("cleanup",)):
+                    for arguments in (
+                        ("launch",),
+                        ("drive", "copy"),
+                        ("drive", "configure-acp", "--client", "pycharm", "--client", "t3code"),
+                        ("drive", "configure-acp", "--client", "pycharm", "--mode", "export"),
+                        ("cleanup",),
+                    ):
                         with self.subTest(arguments=arguments):
                             self.assertEqual(self.invoke(*arguments)[0], 1)
                             self.assertEqual(keep.read_bytes(), content)
@@ -175,18 +213,28 @@ class VerifierSafetyTests(unittest.TestCase):
 
     def test_dangling_acp_storage_links_refuse_drives_and_cleanup(self) -> None:
         missing = self.temporary / "missing-target"
-        for relative in ("home/.jetbrains", "home/.t3", "home/.t3/userdata",
-                         "home/.jetbrains/acp.json", "home/.t3/userdata/settings.json",
-                         "acp", "acp/pycharm.json", "acp/t3code.json"):
+        for relative in (
+            "home/.jetbrains",
+            "home/.t3",
+            "home/.t3/userdata",
+            "home/.jetbrains/acp.json",
+            "home/.t3/userdata/settings.json",
+            "acp",
+            "acp/pycharm.json",
+            "acp/t3code.json",
+        ):
             with self.subTest(path=relative):
                 link = self.data / relative
                 link.parent.mkdir(parents=True, exist_ok=True)
                 link.symlink_to(missing)
                 try:
-                    for arguments in (("doctor",),
-                                      ("drive", "configure-acp", "--client", "pycharm"),
-                                      ("drive", "configure-acp", "--client", "t3code", "--mode", "export"),
-                                      ("cleanup", "--dry-run"), ("cleanup",)):
+                    for arguments in (
+                        ("doctor",),
+                        ("drive", "configure-acp", "--client", "pycharm"),
+                        ("drive", "configure-acp", "--client", "t3code", "--mode", "export"),
+                        ("cleanup", "--dry-run"),
+                        ("cleanup",),
+                    ):
                         self.assertEqual(self.invoke(*arguments)[0], 1)
                         self.assertTrue(link.is_symlink())
                         self.assertFalse(missing.exists())
@@ -199,8 +247,9 @@ class VerifierSafetyTests(unittest.TestCase):
             for mode in ("native", "export"):
                 with self.subTest(mode=mode):
                     before = self.control.inventory()
-                    code, _, stderr = self.invoke("drive", "configure-acp", "--client", "pycharm",
-                                                  "--mode", mode, "--dry-run")
+                    code, _, stderr = self.invoke(
+                        "drive", "configure-acp", "--client", "pycharm", "--mode", mode, "--dry-run"
+                    )
                     self.assertEqual(code, 1)
                     self.assertIn("real omp executable on host PATH", stderr)
                     self.assertEqual(self.control.inventory(), before)
@@ -216,9 +265,10 @@ class VerifierSafetyTests(unittest.TestCase):
         self.assertEqual(self.invoke("doctor")[0], 0)
         self.assertEqual(self.invoke("drive", "inspect")[0], 0)
         observation = next(self.evidence.glob("*/state.json"))
-        self.assertEqual(json.loads(observation.read_text())["files"][
-            "home/.codex/tmp/run/apply_patch"
-        ], {"symlink": str(executable)})
+        self.assertEqual(
+            json.loads(observation.read_text())["files"]["home/.codex/tmp/run/apply_patch"],
+            {"symlink": str(executable)},
+        )
         self.assertEqual(self.invoke("cleanup", "--dry-run")[0], 0)
         self.assertTrue(link.is_symlink())
         self.assertEqual(self.invoke("cleanup")[0], 0)
@@ -231,9 +281,13 @@ class VerifierSafetyTests(unittest.TestCase):
         keep.parent.mkdir()
         keep.write_bytes(b"workspace content\n")
         acp_files = {}
-        for relative in ("home/.jetbrains/acp.json", "home/.t3/userdata/settings.json",
-                         "home/.jetbrains/acp.json.agentic-env.bak",
-                         "acp/pycharm.json", "acp/t3code.json"):
+        for relative in (
+            "home/.jetbrains/acp.json",
+            "home/.t3/userdata/settings.json",
+            "home/.jetbrains/acp.json.agentic-env.bak",
+            "acp/pycharm.json",
+            "acp/t3code.json",
+        ):
             path = self.data / relative
             path.parent.mkdir(parents=True, exist_ok=True)
             content = (json.dumps({"fixture": relative}) + "\n").encode()
@@ -273,8 +327,12 @@ class VerifierSafetyTests(unittest.TestCase):
             "    print('ready', flush=True)\n"
             "    sys.stdin.read()\n"
         )
-        with subprocess.Popen([sys.executable, "-I", "-c", holder_code, str(lock)],
-                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as holder:
+        with subprocess.Popen(
+            [sys.executable, "-I", "-c", holder_code, str(lock)],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            text=True,
+        ) as holder:
             try:
                 ready, _, _ = select.select([holder.stdout], [], [], 5)
                 self.assertTrue(ready, "lock holder did not become ready")

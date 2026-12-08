@@ -95,9 +95,7 @@ class _Host:
             ("agentic_env.install_skills_mcps.AGENT_RULES_PATH", self.agent_rules),
         ):
             stack.enter_context(patch(target, value))
-        stack.enter_context(
-            patch("agentic_env.stack_doctor.cmd_exists", lambda name: name not in missing_commands)
-        )
+        stack.enter_context(patch("agentic_env.stack_doctor.cmd_exists", lambda name: name not in missing_commands))
         stack.enter_context(patch("agentic_env.stack_doctor.cmd_version_at_least", lambda *_: True))
         return stack
 
@@ -214,7 +212,9 @@ class StackDoctorTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             host = _Host(Path(temp_dir))
             host.claude_json.write_text(
-                json.dumps({"mcpServers": {"lean-ctx": {"command": "lean-ctx", "instructions": "shadow mode: ctx_read"}}}),
+                json.dumps(
+                    {"mcpServers": {"lean-ctx": {"command": "lean-ctx", "instructions": "shadow mode: ctx_read"}}}
+                ),
                 encoding="utf-8",
             )
             code, output = _run(host)
@@ -237,7 +237,8 @@ class StackDoctorTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             host = _Host(Path(temp_dir))
             host.write_mcp(
-                host.mcp_paths[0], gated=True,
+                host.mcp_paths[0],
+                gated=True,
                 disabled=list(configure_agent_mcps.OMP_EXCLUDED_SERVERS),
             )
             code, output = _run(host)
@@ -290,7 +291,10 @@ class StackDoctorTests(unittest.TestCase):
             ("  methodOrder: '[handoff, remote, soft]'\n", False),
             ("  methodOrder: [handoff, remote, soft] # ordered fallback\n", True),
             ("  'methodOrder': ['handoff', \"remote\", soft]\n", True),
-            ("  methodOrder: # fallback order\n    - 'handoff' # primary\n    - \"remote\"\n    - soft # final\n", True),
+            (
+                "  methodOrder: # fallback order\n    - 'handoff' # primary\n    - \"remote\"\n    - soft # final\n",
+                True,
+            ),
             ("  methodOrder:\n    - handoff\n    - remote\n    - soft\n", True),
         )
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -309,9 +313,7 @@ class StackDoctorTests(unittest.TestCase):
     def test_skill_store_root_must_be_enabled_without_rewriting_config(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             host = _Host(Path(temp_dir))
-            original = host.agent_config.read_text(encoding="utf-8").replace(
-                "  enableAgentsUser: true\n", ""
-            )
+            original = host.agent_config.read_text(encoding="utf-8").replace("  enableAgentsUser: true\n", "")
             host.agent_config.write_text(original, encoding="utf-8")
             code, output = _run(host)
             self.assertEqual(code, 1)

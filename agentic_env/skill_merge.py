@@ -37,9 +37,7 @@ def _executable(path: Path) -> bool:
     return bool(path.stat().st_mode & 0o111)
 
 
-def merge_skill(
-    local: Path, pinned: Path, latest: Path, renames: dict[str, str], labels: tuple[str, str]
-) -> list[str]:
+def merge_skill(local: Path, pinned: Path, latest: Path, renames: dict[str, str], labels: tuple[str, str]) -> list[str]:
     """Merge one package in place. `renames` maps upstream names to local ones.
     Returns what needs a human: conflicts and changes the merge cannot place."""
     # `git merge-file` carries no executable bit.
@@ -57,8 +55,14 @@ def merge_skill(
         if base_bytes == theirs_bytes:
             continue
         # Never write through a symlink (the package root included), over a directory, or under a file.
-        if ours.is_symlink() or (ours.exists() and not ours.is_file()) or any(
-            p.is_symlink() or (p.exists() and not p.is_dir()) for p in ours.parents if p == local or local in p.parents
+        if (
+            ours.is_symlink()
+            or (ours.exists() and not ours.is_file())
+            or any(
+                p.is_symlink() or (p.exists() and not p.is_dir())
+                for p in ours.parents
+                if p == local or local in p.parents
+            )
         ):
             findings.append(f"{label}: collides with a local symlink, directory or file; resolve by hand")
             continue
@@ -86,9 +90,22 @@ def merge_skill(
         else:
             # Writes the merge into `ours`; the exit code counts conflicts, >= 128 is an error.
             code = subprocess.run(
-                ["git", "merge-file", "--diff3", "-L", "local", "-L", labels[0], "-L", labels[1],
-                 str(ours), str(base), str(theirs)],
-                capture_output=True, check=False,
+                [
+                    "git",
+                    "merge-file",
+                    "--diff3",
+                    "-L",
+                    "local",
+                    "-L",
+                    labels[0],
+                    "-L",
+                    labels[1],
+                    str(ours),
+                    str(base),
+                    str(theirs),
+                ],
+                capture_output=True,
+                check=False,
             ).returncode
             if code == 0:
                 info(f"{label}: merged")
@@ -105,7 +122,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--pack", required=True, help="vendored pack to update")
     parser.add_argument("--skill", action="append", default=[], help="limit to this roster skill (repeatable)")
-    parser.add_argument("--from", dest="base", help="revision the vendored copy was taken at (default: the manifest pin)")
+    parser.add_argument(
+        "--from", dest="base", help="revision the vendored copy was taken at (default: the manifest pin)"
+    )
     parser.add_argument("--to", dest="target", help="revision to merge (default: upstream today)")
     parser.add_argument("--skill-config", default=str(SKILL_PACK_CONFIG_PATH))
     args = parser.parse_args(argv)

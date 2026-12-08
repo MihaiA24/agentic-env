@@ -108,9 +108,7 @@ HERMES_SKILL_ROOT = Path.home() / ".hermes" / "skills"
 
 
 def _parse(argv: list[str]) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
-        description="Configure Hermes/OMP MCP servers and global skills"
-    )
+    parser = argparse.ArgumentParser(description="Configure Hermes/OMP MCP servers and global skills")
     parser.add_argument(
         "--server",
         action="append",
@@ -129,9 +127,7 @@ def _parse(argv: list[str]) -> argparse.Namespace:
         action="store_true",
         help="Do not add or remove global skill descriptors or OMP copies of store skills",
     )
-    parser.add_argument(
-        "--dry-run", action="store_true", help="Print actions without writing files"
-    )
+    parser.add_argument("--dry-run", action="store_true", help="Print actions without writing files")
     parser.add_argument("--verbose", action="store_true", help="Show full command output")
     return parser.parse_args(argv)
 
@@ -175,9 +171,7 @@ def _check_existing_mcp_entries(
         if server.name in entries:
             drift = mcp_entry_drift(entries[server.name], server)
             if drift:
-                raise ValueError(
-                    f"{key}.{server.name}: {drift}; existing entry preserved; fix it manually"
-                )
+                raise ValueError(f"{key}.{server.name}: {drift}; existing entry preserved; fix it manually")
     return entries
 
 
@@ -337,9 +331,7 @@ def configure_hermes(servers: list[McpServer], *, dry_run: bool) -> bool:
         HERMES_CONFIG_PATH,
         load=load_yaml_object,
         merge=lambda data: add_hermes_servers(data, servers),
-        validate=lambda data: validate_hermes_config(
-            data, servers, required_provider=required_provider
-        ),
+        validate=lambda data: validate_hermes_config(data, servers, required_provider=required_provider),
         render=lambda data: yaml.safe_dump(data, sort_keys=False, allow_unicode=True) if data else "",
         dry_run=dry_run,
     )
@@ -403,7 +395,8 @@ def _owned_descriptor(path: Path) -> bool:
     content = descriptor.read_bytes()
     skill = SKILLS.get(path.name)
     return (
-        skill is not None and content == (skill.body.rstrip() + "\n").encode()
+        skill is not None
+        and content == (skill.body.rstrip() + "\n").encode()
         or hashlib.sha256(content).hexdigest() in _LEGACY_DESCRIPTOR_HASHES.get(path.name, ())
     )
 
@@ -498,14 +491,17 @@ def configure_omp(servers: list[McpServer], *, dry_run: bool) -> bool:
     gated = OMP_GATED_BUILTINS + excluded
     ok_all = True
     for path in OMP_MCP_PATHS:
-        ok_all = _converge_config(
-            path,
-            load=load_json_object,
-            merge=lambda data: _merge_omp_mcp(path, data, remove=excluded, gate=gated),
-            validate=lambda data: isinstance(data.get("mcpServers"), dict),
-            render=lambda data: json.dumps(data, indent=2) + "\n",
-            dry_run=dry_run,
-        ) and ok_all
+        ok_all = (
+            _converge_config(
+                path,
+                load=load_json_object,
+                merge=lambda data: _merge_omp_mcp(path, data, remove=excluded, gate=gated),
+                validate=lambda data: isinstance(data.get("mcpServers"), dict),
+                render=lambda data: json.dumps(data, indent=2) + "\n",
+                dry_run=dry_run,
+            )
+            and ok_all
+        )
     return ok_all
 
 
@@ -559,8 +555,7 @@ def omp_config_drift(data: dict[str, object]) -> list[str]:
             missing.append(f"{block}.{key}")
     hooks = omp_extension_paths(data)
     missing.extend(
-        f"extensions.{name}" for name in OMP_HOOK_FILES
-        if not any(entry.endswith(f"/{name}") for entry in hooks)
+        f"extensions.{name}" for name in OMP_HOOK_FILES if not any(entry.endswith(f"/{name}") for entry in hooks)
     )
     return missing
 
@@ -682,12 +677,8 @@ def main(argv: list[str] | None = None) -> int:
     set_verbose(args.verbose)
     non_interactive = bool(args.yes) or not interactive()
 
-    server_names = _select(
-        args.server, list(MCP_SERVERS), "Select MCP servers", non_interactive=non_interactive
-    )
-    agents = _select(
-        args.agent, list(AGENT_CHOICES), "Select agents", non_interactive=non_interactive
-    )
+    server_names = _select(args.server, list(MCP_SERVERS), "Select MCP servers", non_interactive=non_interactive)
+    agents = _select(args.agent, list(AGENT_CHOICES), "Select agents", non_interactive=non_interactive)
 
     install_matching_skills = not args.no_skills
     if not non_interactive and install_matching_skills:

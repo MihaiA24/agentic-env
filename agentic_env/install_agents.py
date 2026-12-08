@@ -57,9 +57,7 @@ _DESKTOP_CLIENTS = {
 
 
 def _validate_remote_contract() -> bool:
-    return validate_remote_contract(
-        _REMOTE_INSTALL_CONTRACT, scope="agentic-install-agents"
-    )
+    return validate_remote_contract(_REMOTE_INSTALL_CONTRACT, scope="agentic-install-agents")
 
 
 def _hermes_checkout_exists() -> bool:
@@ -72,10 +70,7 @@ def _hermes_checkout_exists() -> bool:
     if explicit:
         return Path(explicit).exists()
     home = Path(os.environ.get("HERMES_HOME") or Path.home() / ".hermes")
-    return any(
-        path.exists()
-        for path in (home / "hermes-agent", Path("/usr/local/lib/hermes-agent"))
-    )
+    return any(path.exists() for path in (home / "hermes-agent", Path("/usr/local/lib/hermes-agent")))
 
 
 def _install_hermes(non_interactive: bool) -> bool:
@@ -83,9 +78,7 @@ def _install_hermes(non_interactive: bool) -> bool:
     # runs from a pinned commit (#39) and refuses to roll an existing checkout
     # backwards, so "install latest" is not available here.
     if cmd_version_at_least("hermes", STACK_VERSION_FLOORS["hermes"]):
-        if not ask(
-            "Reinstall Hermes Agent", default=False, non_interactive=non_interactive
-        ):
+        if not ask("Reinstall Hermes Agent", default=False, non_interactive=non_interactive):
             skip("Hermes Agent: at or above the reviewed version")
             return True
     elif cmd_exists("hermes"):
@@ -133,9 +126,7 @@ def _install_omp(non_interactive: bool, *, update: bool = False) -> bool:
     if update and cmd_exists("omp"):
         return _self_update("OMP / Oh My Pi", "omp")
     if not update and cmd_version_at_least("omp", STACK_VERSION_FLOORS["omp"]):
-        if not ask(
-            "Reinstall OMP / Oh My Pi", default=False, non_interactive=non_interactive
-        ):
+        if not ask("Reinstall OMP / Oh My Pi", default=False, non_interactive=non_interactive):
             skip("OMP / Oh My Pi: at or above the reviewed version")
             return True
     elif not update and cmd_exists("omp"):
@@ -188,9 +179,7 @@ def _omp_asset() -> str | None:
     musl = Path("/etc/alpine-release").exists()
     if not musl and cmd_exists("ldd"):
         # musl's ldd prints its banner to stderr and exits non-zero.
-        ldd = subprocess.run(
-            ["ldd", "--version"], capture_output=True, text=True, check=False
-        )
+        ldd = subprocess.run(["ldd", "--version"], capture_output=True, text=True, check=False)
         musl = "musl" in (ldd.stdout + ldd.stderr).lower()
     return f"omp-linux{'-musl' if musl else ''}-{arch[machine]}"
 
@@ -263,22 +252,21 @@ def _install_codex(non_interactive: bool, *, update: bool = False) -> bool:
         try:
             latest = subprocess.run(
                 ["npm", "view", OPENAI_CODEX_PACKAGE, "version"],
-                capture_output=True, text=True, check=True, timeout=60,
+                capture_output=True,
+                text=True,
+                check=True,
+                timeout=60,
             ).stdout.strip()
         except (OSError, subprocess.SubprocessError) as exc:
             warn(f"OpenAI Codex CLI: latest-release lookup failed, reinstalling: {exc}")
             latest = ""
         # The floor too: a stale registry mirror must not keep a below-floor install.
-        if cmd_version_at_least("codex", latest) and cmd_version_at_least(
-            "codex", STACK_VERSION_FLOORS["codex"]
-        ):
+        if cmd_version_at_least("codex", latest) and cmd_version_at_least("codex", STACK_VERSION_FLOORS["codex"]):
             skip(f"OpenAI Codex CLI: at or above the latest release ({latest})")
             return True
 
     if not update and cmd_version_at_least("codex", STACK_VERSION_FLOORS["codex"]):
-        if not ask(
-            "Reinstall OpenAI Codex CLI", default=False, non_interactive=non_interactive
-        ):
+        if not ask("Reinstall OpenAI Codex CLI", default=False, non_interactive=non_interactive):
             skip("OpenAI Codex CLI: at or above the reviewed version")
             return True
     elif not update and cmd_exists("codex"):
@@ -301,9 +289,7 @@ def _install_claude(non_interactive: bool, *, update: bool = False) -> bool:
     if update and cmd_exists("claude"):
         return _self_update("Claude Code", "claude")
     if not update and cmd_version_at_least("claude", STACK_VERSION_FLOORS["claude"]):
-        if not ask(
-            "Reinstall Claude Code", default=False, non_interactive=non_interactive
-        ):
+        if not ask("Reinstall Claude Code", default=False, non_interactive=non_interactive):
             skip("Claude Code: at or above the reviewed version")
             return True
     elif not update and cmd_exists("claude"):
@@ -328,7 +314,9 @@ def _install_claude(non_interactive: bool, *, update: bool = False) -> bool:
 def _install_desktop_client(client: str) -> bool:
     label, cask, bundles = _DESKTOP_CLIENTS[client]
     if platform.system() != "Darwin":
-        warn(f"{label}: automatic desktop installation requires macOS/Homebrew; see guides/omp-acp.md for manual installation")
+        warn(
+            f"{label}: automatic desktop installation requires macOS/Homebrew; see guides/omp-acp.md for manual installation"
+        )
         return False
     if any(
         (directory / bundle).is_dir()
@@ -341,10 +329,13 @@ def _install_desktop_client(client: str) -> bool:
         warn(f"{label}: Homebrew is required; install it or install the app manually (guides/omp-acp.md)")
         return False
     try:
+
         def installed() -> bool:
             result = subprocess.run(
                 ["brew", "list", "--cask", "--versions", cask],
-                capture_output=True, text=True, check=False,
+                capture_output=True,
+                text=True,
+                check=False,
             )
             return result.returncode == 0 and bool(result.stdout.strip())
 
@@ -364,14 +355,14 @@ def _install_desktop_client(client: str) -> bool:
 
 
 def _parse(argv: list[str]) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
-        description="Install Hermes/OMP/Codex/Claude and optional desktop ACP clients."
-    )
+    parser = argparse.ArgumentParser(description="Install Hermes/OMP/Codex/Claude and optional desktop ACP clients.")
     parser.add_argument(
         "--all", action="store_true", help="Install all agent CLIs without prompting (desktop clients remain opt-in)"
     )
     parser.add_argument(
-        "--client", action="append", choices=tuple(_DESKTOP_CLIENTS),
+        "--client",
+        action="append",
+        choices=tuple(_DESKTOP_CLIENTS),
         help="Install a desktop client on macOS via Homebrew; repeat for both. Does not configure ACP",
     )
     parser.add_argument(
@@ -384,9 +375,7 @@ def _parse(argv: list[str]) -> argparse.Namespace:
         ),
     )
     parser.add_argument("--yes", action="store_true", help="Assume defaults in prompts")
-    parser.add_argument(
-        "--verbose", action="store_true", help="Show full command output"
-    )
+    parser.add_argument("--verbose", action="store_true", help="Show full command output")
     parser.add_argument(
         "--verify-remote-contract",
         action="store_true",

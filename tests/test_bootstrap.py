@@ -113,7 +113,11 @@ class BootstrapTests(unittest.TestCase):
     @patch("agentic_env.bootstrap.stack_doctor.main", return_value=0)
     @patch("agentic_env.bootstrap.configure_agent_mcps.main")
     def test_rejects_invalid_bootstrap_selection(
-        self, configure_main, doctor_main, skills_main, agents_main,
+        self,
+        configure_main,
+        doctor_main,
+        skills_main,
+        agents_main,
     ) -> None:
         for argv in (
             ["--skill-agent", "bad-agent"],
@@ -288,9 +292,7 @@ raise SystemExit(bootstrap.main([
     '--verbose', '--summary-format', 'json',
 ]))
 """
-        result = subprocess.run(
-            [sys.executable, "-c", script], capture_output=True, text=True, timeout=30
-        )
+        result = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, timeout=30)
         self.assertEqual(result.returncode, 1)
         self.assertEqual(json.loads(result.stdout)["status"], "failed")
         self.assertIn("child progress", result.stderr)

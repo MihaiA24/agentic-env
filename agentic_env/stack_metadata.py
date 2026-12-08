@@ -40,21 +40,16 @@ AGENTMEMORY_NPM_PACKAGE: Final[str] = "@agentmemory/agentmemory@latest"
 # Bump = pick a new commit, re-verify the SHA256, record it in DECISIONS.
 HERMES_INSTALL_COMMIT: Final[str] = "95d42656021a22f20201c618a67da07a618d16f3"
 HERMES_INSTALL_URL: Final[str] = (
-    "https://raw.githubusercontent.com/NousResearch/hermes-agent/"
-    f"{HERMES_INSTALL_COMMIT}/scripts/install.sh"
+    f"https://raw.githubusercontent.com/NousResearch/hermes-agent/{HERMES_INSTALL_COMMIT}/scripts/install.sh"
 )
-HERMES_INSTALL_SHA256: Final[str] = (
-    "5854b15670b51a8daae8f59ddfa917062de9f74be261eb73b4b8d719710f8968"
-)
+HERMES_INSTALL_SHA256: Final[str] = "5854b15670b51a8daae8f59ddfa917062de9f74be261eb73b4b8d719710f8968"
 # OMP installs from GitHub release assets checked against the release's
 # SHA256SUMS.txt, not via omp.sh/install: that script resolves every release
 # (even with --ref) on the unauthenticated api.github.com REST API, which shared
 # CI runner IPs exhaust (HTTP 403).
 OMP_RELEASES_URL: Final[str] = "https://github.com/can1357/oh-my-pi/releases"
 CLAUDE_INSTALL_URL: Final[str] = "https://claude.ai/install.sh"
-CLAUDE_INSTALL_SHA256: Final[str] = (
-    "2c5506d110560bf618bbe88f678f2c2a0047c86a9c6585fc84976120b1de0b44"
-)
+CLAUDE_INSTALL_SHA256: Final[str] = "2c5506d110560bf618bbe88f678f2c2a0047c86a9c6585fc84976120b1de0b44"
 
 
 CODEBASE_MEMORY_RELEASE_BASE: Final[str] = (
@@ -113,9 +108,7 @@ SKILL_AGENTS: Final[tuple[tuple[str, str, str], ...]] = (
     ("codex", "codex", "Codex"),
 )
 
-SKILL_AGENT_CLI_NAMES: Final[dict[str, str]] = {
-    agent: cli_name for agent, cli_name, _ in SKILL_AGENTS
-}
+SKILL_AGENT_CLI_NAMES: Final[dict[str, str]] = {agent: cli_name for agent, cli_name, _ in SKILL_AGENTS}
 
 SKILL_AGENT_LOOKUP: Final[dict[str, str]] = {
     **{agent: agent for agent, _, _ in SKILL_AGENTS},
@@ -131,16 +124,14 @@ AGENTS_INSTALL_REMOTE_CONTRACT: Final[dict[str, dict[str, object]]] = {
         "kind": REMOTE_KIND_SCRIPT,
         "pinned": True,
         "sha256": HERMES_INSTALL_SHA256,
-        "reason": "Fetched at a fixed upstream commit and hash-pinned; "
-        "the floating endpoint drifted (#39).",
+        "reason": "Fetched at a fixed upstream commit and hash-pinned; the floating endpoint drifted (#39).",
     },
     "codex": {
         "label": "OpenAI Codex npm package",
         "reference": OPENAI_CODEX_PACKAGE,
         "kind": REMOTE_KIND_NPM,
         "pinned": False,
-        "reason": "Installs the latest release; the version floor "
-        "(STACK_VERSION_FLOORS) is verified after install.",
+        "reason": "Installs the latest release; the version floor (STACK_VERSION_FLOORS) is verified after install.",
     },
     "claude": {
         "label": "Claude installer script",
@@ -158,16 +149,14 @@ SKILLS_INSTALL_REMOTE_CONTRACT: Final[dict[str, dict[str, object]]] = {
         "reference": SKILLS_CLI_PACKAGE,
         "kind": REMOTE_KIND_NPM,
         "pinned": False,
-        "reason": "Installs the latest release; the version floor "
-        "(STACK_VERSION_FLOORS) is verified after install.",
+        "reason": "Installs the latest release; the version floor (STACK_VERSION_FLOORS) is verified after install.",
     },
     "agentmemory_npm": {
         "label": "agentmemory npm package",
         "reference": AGENTMEMORY_NPM_PACKAGE,
         "kind": REMOTE_KIND_NPM,
         "pinned": False,
-        "reason": "Installs the latest release; the version floor "
-        "(STACK_VERSION_FLOORS) is verified after install.",
+        "reason": "Installs the latest release; the version floor (STACK_VERSION_FLOORS) is verified after install.",
     },
 }
 

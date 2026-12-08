@@ -55,9 +55,7 @@ class ConfigureAgentMcpsTests(unittest.TestCase):
             link.symlink_to(missing)
 
             with patch("agentic_env.common.warn"):
-                self.assertFalse(
-                    common.write_atomic_text(link, "x: 1\n", dry_run=False)
-                )
+                self.assertFalse(common.write_atomic_text(link, "x: 1\n", dry_run=False))
 
             self.assertTrue(link.is_symlink())
             self.assertFalse(missing.parent.exists())
@@ -92,13 +90,13 @@ memory:
   user_option: keep
 """
             path.write_text(original, encoding="utf-8")
-            with patch(
-                "agentic_env.configure_agent_mcps.HERMES_CONFIG_PATH", path
-            ):
+            with patch("agentic_env.configure_agent_mcps.HERMES_CONFIG_PATH", path):
                 for dry_run in (False, True):
-                    self.assertTrue(configure_agent_mcps.configure_hermes(
-                        list(configure_agent_mcps.MCP_SERVERS.values()), dry_run=dry_run
-                    ))
+                    self.assertTrue(
+                        configure_agent_mcps.configure_hermes(
+                            list(configure_agent_mcps.MCP_SERVERS.values()), dry_run=dry_run
+                        )
+                    )
                     self.assertEqual(path.read_bytes(), original.encode())
             self.assertFalse(path.with_suffix(path.suffix + ".agentic-env.bak").exists())
 
@@ -112,9 +110,7 @@ memory:
 """,
                 encoding="utf-8",
             )
-            with patch(
-                "agentic_env.configure_agent_mcps.HERMES_CONFIG_PATH", path
-            ):
+            with patch("agentic_env.configure_agent_mcps.HERMES_CONFIG_PATH", path):
                 assert configure_agent_mcps.configure_hermes(
                     [configure_agent_mcps.MCP_SERVERS["agentmemory"]],
                     dry_run=False,
@@ -147,9 +143,7 @@ memory:
                     patch("agentic_env.configure_agent_mcps.warn") as warn,
                 ):
                     for dry_run in (False, True):
-                        self.assertFalse(
-                            configure_agent_mcps.configure_hermes([missing, server], dry_run=dry_run)
-                        )
+                        self.assertFalse(configure_agent_mcps.configure_hermes([missing, server], dry_run=dry_run))
                         self.assertEqual(path.read_bytes(), original)
                     diagnostic = " ".join(call.args[0] for call in warn.call_args_list)
                     self.assertIn(str(path), diagnostic)
@@ -172,9 +166,9 @@ memory:
                 patch("agentic_env.configure_agent_mcps.HERMES_CONFIG_PATH", path),
                 patch("agentic_env.configure_agent_mcps.warn") as warn,
             ):
-                self.assertEqual(configure_agent_mcps.main([
-                    "--agent", "hermes", "--server", "all", "--no-skills", "--yes"
-                ]), 1)
+                self.assertEqual(
+                    configure_agent_mcps.main(["--agent", "hermes", "--server", "all", "--no-skills", "--yes"]), 1
+                )
                 self.assertEqual(path.read_bytes(), original)
                 diagnostic = " ".join(call.args[0] for call in warn.call_args_list)
                 self.assertIn(str(path), diagnostic)
@@ -190,9 +184,11 @@ memory:
                 patch("agentic_env.configure_agent_mcps.HERMES_CONFIG_PATH", path),
                 patch("agentic_env.configure_agent_mcps.warn") as warn,
             ):
-                self.assertFalse(configure_agent_mcps.configure_hermes(
-                    list(configure_agent_mcps.MCP_SERVERS.values()), dry_run=False
-                ))
+                self.assertFalse(
+                    configure_agent_mcps.configure_hermes(
+                        list(configure_agent_mcps.MCP_SERVERS.values()), dry_run=False
+                    )
+                )
                 self.assertEqual(path.read_bytes(), original)
                 diagnostic = " ".join(call.args[0] for call in warn.call_args_list)
                 for value in (str(path), "memory.provider", "user-memory", "agentmemory"):
@@ -209,7 +205,10 @@ memory:
                     (omp,),
                 ),
             ):
-                for configure, path in ((configure_agent_mcps.configure_hermes, hermes), (configure_agent_mcps.configure_omp, omp)):
+                for configure, path in (
+                    (configure_agent_mcps.configure_hermes, hermes),
+                    (configure_agent_mcps.configure_omp, omp),
+                ):
                     self.assertTrue(configure(list(configure_agent_mcps.MCP_SERVERS.values()), dry_run=True))
                     self.assertFalse(path.exists())
                     self.assertTrue(configure(list(configure_agent_mcps.MCP_SERVERS.values()), dry_run=False))
@@ -230,11 +229,7 @@ memory:
             },
             "memory": {"provider": "agentmemory"},
         }
-        self.assertTrue(
-            configure_agent_mcps.validate_hermes_config(
-                data, [server], required_provider="agentmemory"
-            )
-        )
+        self.assertTrue(configure_agent_mcps.validate_hermes_config(data, [server], required_provider="agentmemory"))
         for entry in (
             False,
             {"command": "wrong-binary", "args": list(server.args)},
@@ -243,15 +238,11 @@ memory:
             with self.subTest(entry=entry):
                 stale = {**data, "mcp_servers": {"agentmemory": entry}}
                 self.assertFalse(
-                    configure_agent_mcps.validate_hermes_config(
-                        stale, [server], required_provider="agentmemory"
-                    )
+                    configure_agent_mcps.validate_hermes_config(stale, [server], required_provider="agentmemory")
                 )
         conflict = {**data, "memory": {"provider": "user-memory"}}
         self.assertFalse(
-            configure_agent_mcps.validate_hermes_config(
-                conflict, [server], required_provider="agentmemory"
-            )
+            configure_agent_mcps.validate_hermes_config(conflict, [server], required_provider="agentmemory")
         )
 
     def test_configure_hermes_preserves_user_yaml_structures(self) -> None:
@@ -297,9 +288,7 @@ known_plugin_toolsets:
 """,
                 encoding="utf-8",
             )
-            with patch(
-                "agentic_env.configure_agent_mcps.HERMES_CONFIG_PATH", path
-            ):
+            with patch("agentic_env.configure_agent_mcps.HERMES_CONFIG_PATH", path):
                 assert configure_agent_mcps.configure_hermes(
                     [configure_agent_mcps.MCP_SERVERS["agentmemory"]],
                     dry_run=False,
@@ -329,9 +318,7 @@ known_plugin_toolsets:
                 parsed["mcp_servers"]["agentmemory"]["args"],
                 ["-y", f"@agentmemory/mcp@{AGENTMEMORY_VERSION}"],
             )
-            self.assertEqual(
-                parsed["discord"]["allowed_channels"], ["guild:channel"]
-            )
+            self.assertEqual(parsed["discord"]["allowed_channels"], ["guild:channel"])
             self.assertEqual(parsed["display"]["hidden_tools"], ["terminal"])
             self.assertEqual(parsed["known_plugin_toolsets"], ["custom-plugin"])
             self.assertEqual(parsed["display"]["memory_notifications"], "off")
@@ -344,9 +331,7 @@ known_plugin_toolsets:
             with self.subTest(original=original), tempfile.TemporaryDirectory() as temp_dir:
                 path = Path(temp_dir) / "config.yaml"
                 path.write_text(original, encoding="utf-8")
-                with patch(
-                    "agentic_env.configure_agent_mcps.HERMES_CONFIG_PATH", path
-                ):
+                with patch("agentic_env.configure_agent_mcps.HERMES_CONFIG_PATH", path):
                     self.assertFalse(
                         configure_agent_mcps.configure_hermes(
                             [configure_agent_mcps.MCP_SERVERS["codebase-memory-mcp"]],
@@ -423,9 +408,7 @@ known_plugin_toolsets:
                     "agentic_env.configure_agent_mcps.OMP_AGENT_CONFIG_PATH",
                     config_path,
                 ),
-                patch.dict(
-                    "os.environ", {"AGENTIC_ENV_ROOT": str(checkout)}
-                ),
+                patch.dict("os.environ", {"AGENTIC_ENV_ROOT": str(checkout)}),
             ):
                 assert configure_agent_mcps.converge_omp_agent_config(dry_run=False)
             text = config_path.read_text(encoding="utf-8")
@@ -477,9 +460,12 @@ known_plugin_toolsets:
                 patch("agentic_env.configure_agent_mcps.OMP_MCP_PATHS", (mcp_path,)),
                 patch("agentic_env.configure_agent_mcps.warn") as warn,
             ):
-                self.assertEqual(configure_agent_mcps.main([
-                    "--agent", "omp", "--server", "codebase-memory-mcp", "--no-skills", "--yes"
-                ]), 1)
+                self.assertEqual(
+                    configure_agent_mcps.main(
+                        ["--agent", "omp", "--server", "codebase-memory-mcp", "--no-skills", "--yes"]
+                    ),
+                    1,
+                )
             diagnostic = " ".join(call.args[0] for call in warn.call_args_list)
             self.assertIn("compaction.thresholdTokens", diagnostic)
             self.assertEqual(config_path.read_bytes(), original)
@@ -494,7 +480,10 @@ known_plugin_toolsets:
                 path.mkdir()
             graph = (configure_agent_mcps.SKILLS["codebase-memory-mcp"].body.rstrip() + "\n").encode()
             managed, custom, linked, with_extra = (
-                pi / "codebase-memory-mcp", pi / "lean-ctx", pi / "agentmemory", omp / "agentmemory",
+                pi / "codebase-memory-mcp",
+                pi / "lean-ctx",
+                pi / "agentmemory",
+                omp / "agentmemory",
             )
             # A plain copy of a store skill, as OMP 19.3's first-launch migration writes it.
             copied = omp / "tdd"

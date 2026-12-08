@@ -72,9 +72,7 @@ def version_at_least(found: str, minimum: str) -> bool:
     return found_version >= minimum_version
 
 
-def cmd_version_at_least(
-    name: str, minimum: str, args: Iterable[str] = ("--version",)
-) -> bool:
+def cmd_version_at_least(name: str, minimum: str, args: Iterable[str] = ("--version",)) -> bool:
     try:
         result = subprocess.run(
             [name, *args],
@@ -309,9 +307,7 @@ def install_pinned_binary_archive(
                 if member.isfile() and PurePosixPath(member.name).name == binary
             ]
             if len(members) != 1:
-                warn(
-                    f"{label}: release archive must contain exactly one {binary} binary"
-                )
+                warn(f"{label}: release archive must contain exactly one {binary} binary")
                 return False
             source = archive.extractfile(members[0])
             if source is None:
@@ -396,9 +392,7 @@ def write_atomic_text(path: Path, content: str, *, dry_run: bool, backup: bool =
 
     temp_path = None
     try:
-        with tempfile.NamedTemporaryFile(
-            "w", encoding="utf-8", dir=path.parent, delete=False
-        ) as stream:
+        with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, delete=False) as stream:
             stream.write(content)
             stream.flush()
             os.fsync(stream.fileno())

@@ -22,9 +22,9 @@ class CleanAcceptanceTests(unittest.TestCase):
             script_dir.mkdir(parents=True)
             shutil.copyfile(WRAPPER, script_dir / WRAPPER.name)
             (script_dir / "docker-smoke-test.sh").write_text(
-                'set -eu\n'
+                "set -eu\n"
                 'printf "transport=%s\\n" "$(git config --get http.version)"\n'
-                'if git config --get agentic.host-only; then exit 1; fi\n'
+                "if git config --get agentic.host-only; then exit 1; fi\n"
                 'test "$GIT_CONFIG_NOSYSTEM" = 1\n'
                 'test "$GIT_CONFIG_GLOBAL" = /dev/null\n',
                 encoding="utf-8",
@@ -72,9 +72,7 @@ class CleanAcceptanceTests(unittest.TestCase):
             executable = isolated / ".local" / "bin" / "agentic-bootstrap"
             executable.parent.mkdir(parents=True)
             executable.write_text(
-                '#!/bin/sh\nset -eu\n'
-                'test -z "${AGENTIC_HOST_SECRET:-}"\n'
-                'printf updated > "$HOME/update-marker"\n',
+                '#!/bin/sh\nset -eu\ntest -z "${AGENTIC_HOST_SECRET:-}"\nprintf updated > "$HOME/update-marker"\n',
                 encoding="utf-8",
             )
             executable.chmod(0o755)
@@ -90,7 +88,9 @@ class CleanAcceptanceTests(unittest.TestCase):
                     result = subprocess.run(
                         ["/bin/sh", str(WRAPPER), "--update"],
                         env={**env, "AGENTIC_SMOKE_HOME": str(target)},
-                        capture_output=True, text=True, timeout=10,
+                        capture_output=True,
+                        text=True,
+                        timeout=10,
                     )
                     self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
             self.assertFalse((host / "update-marker").exists())
@@ -103,7 +103,7 @@ class CleanAcceptanceTests(unittest.TestCase):
             checkout.mkdir()
             shutil.copyfile(WRAPPER, checkout / WRAPPER.name)
             (checkout / "docker-smoke-test.sh").write_text(
-                f'exec {shlex.quote(sys.executable)} {shlex.quote(str(checkout / "probe.py"))}\n',
+                f"exec {shlex.quote(sys.executable)} {shlex.quote(str(checkout / 'probe.py'))}\n",
                 encoding="utf-8",
             )
             (checkout / "probe.py").write_text(
@@ -152,7 +152,9 @@ class CleanAcceptanceTests(unittest.TestCase):
                         result = subprocess.run(
                             ["/bin/sh", str(checkout / WRAPPER.name)],
                             env={**inherited, "AGENTIC_SMOKE_HOME": str(home)},
-                            capture_output=True, text=True, timeout=10,
+                            capture_output=True,
+                            text=True,
+                            timeout=10,
                         )
                         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                         observed = json.loads(result.stdout.splitlines()[-1])
@@ -181,7 +183,9 @@ class CleanAcceptanceTests(unittest.TestCase):
                             self.assertEqual(observed["warm"], [False, False])
                         self.assertFalse((home / ".cache/npm/_npx").is_symlink())
                         self.assertFalse((home / ".cache/npm/_logs").is_symlink())
-            self.assertEqual(sorted(path.name for path in cache.iterdir()), ["artifacts", "npm", "python-downloads", "uv"])
+            self.assertEqual(
+                sorted(path.name for path in cache.iterdir()), ["artifacts", "npm", "python-downloads", "uv"]
+            )
             self.assertEqual(sorted(path.name for path in (cache / "npm").iterdir()), ["_cacache"])
             self.assertEqual(list(host.iterdir()), [])
 
@@ -201,17 +205,33 @@ class CleanAcceptanceTests(unittest.TestCase):
             (unsafe / "uv").symlink_to(checkout, target_is_directory=True)
             foreign = root / "another-worktree"
             subprocess.run(["git", "init", "-q", str(foreign)], check=True, timeout=10)
-            for index, cache in enumerate(("relative", "/", str(host), str(checkout / "cache"),
-                                            str(alias / "cache"), str(unsafe), str(foreign / "cache"),
-                                            "acceptance-home")):
+            for index, cache in enumerate(
+                (
+                    "relative",
+                    "/",
+                    str(host),
+                    str(checkout / "cache"),
+                    str(alias / "cache"),
+                    str(unsafe),
+                    str(foreign / "cache"),
+                    "acceptance-home",
+                )
+            ):
                 home = root / f"isolated-{index}"
                 selected = str(home / "cache") if cache == "acceptance-home" else cache
                 result = subprocess.run(
                     ["/bin/sh", str(checkout / WRAPPER.name)],
-                    env={**os.environ, "HOME": str(host), "GITHUB_SHA": "fixture",
-                         "SKIP_INSTALL": "0",
-                         "AGENTIC_SMOKE_HOME": str(home), "AGENTIC_ACCEPTANCE_CACHE": selected},
-                    capture_output=True, text=True, timeout=10,
+                    env={
+                        **os.environ,
+                        "HOME": str(host),
+                        "GITHUB_SHA": "fixture",
+                        "SKIP_INSTALL": "0",
+                        "AGENTIC_SMOKE_HOME": str(home),
+                        "AGENTIC_ACCEPTANCE_CACHE": selected,
+                    },
+                    capture_output=True,
+                    text=True,
+                    timeout=10,
                 )
                 self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
 
@@ -225,13 +245,13 @@ class ChecksOnlyTests(unittest.TestCase):
             binaries.mkdir()
             # External programs are isolated: an accidental update changes a marker.
             command = (
-                '#!/bin/sh\n'
+                "#!/bin/sh\n"
                 'case "${0##*/}:$*" in\n'
-                '  agentic-bootstrap:--help) exit 0 ;;\n'
+                "  agentic-bootstrap:--help) exit 0 ;;\n"
                 '  agentic-bootstrap:*) printf updated > "$HOME/update-marker" ;;\n'
                 '  agentic-skill-drift:"--no-upstream --skill-profile default") exit "$DRIFT_EXIT" ;;\n'
-                'esac\n'
-                'exit 0\n'
+                "esac\n"
+                "exit 0\n"
             )
             names = (
                 "uv node npm npx curl git bash tar gzip xz unzip ps make cc c++ "
@@ -257,10 +277,13 @@ class ChecksOnlyTests(unittest.TestCase):
                     result = subprocess.run(
                         ["/bin/sh", str(WRAPPER.with_name("docker-smoke-test.sh"))],
                         env={**env, "DRIFT_EXIT": drift_exit},
-                        capture_output=True, text=True, timeout=20,
+                        capture_output=True,
+                        text=True,
+                        timeout=20,
                     )
                     self.assertEqual(
-                        result.returncode, 0 if drift_exit == "0" else 1,
+                        result.returncode,
+                        0 if drift_exit == "0" else 1,
                         result.stdout + result.stderr,
                     )
                     self.assertFalse((home / "update-marker").exists())

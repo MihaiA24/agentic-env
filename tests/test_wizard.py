@@ -28,11 +28,17 @@ def wizard_library() -> str:
 
 def parse_env(path: Path) -> dict[str, str]:
     parsed = subprocess.run(
-        ["node", "-e", "const fs = require('node:fs'); "
-         "const {parseEnv} = require('node:util'); "
-         "console.log(JSON.stringify(parseEnv(fs.readFileSync(process.argv[1], 'utf8'))));",
-         str(path)],
-        capture_output=True, text=True, check=True,
+        [
+            "node",
+            "-e",
+            "const fs = require('node:fs'); "
+            "const {parseEnv} = require('node:util'); "
+            "console.log(JSON.stringify(parseEnv(fs.readFileSync(process.argv[1], 'utf8'))));",
+            str(path),
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
     )
     return json.loads(parsed.stdout)
 
@@ -64,7 +70,9 @@ class WizardTests(unittest.TestCase):
                     env_file = root / ".env"
                     result = subprocess.run(
                         ["bash", str(wizard), str(env_file), value],
-                        input="\n", capture_output=True, text=True,
+                        input="\n",
+                        capture_output=True,
+                        text=True,
                     )
                     self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertEqual((root / ".env.kept").read_text(), value)
@@ -84,7 +92,8 @@ class WizardTests(unittest.TestCase):
                 with self.subTest(value=value):
                     result = subprocess.run(
                         ["bash", str(wizard), str(env_file), value],
-                        capture_output=True, text=True,
+                        capture_output=True,
+                        text=True,
                     )
                     self.assertNotEqual(result.returncode, 0)
                     self.assertEqual(env_file.read_text(), original)
@@ -109,7 +118,9 @@ class WizardTests(unittest.TestCase):
                         self.assertEqual(parse_env(env_file)["WIZARD_TOKEN"], value)
                         result = subprocess.run(
                             ["bash", str(wizard), str(env_file), prompt],
-                            input="\n", capture_output=True, text=True,
+                            input="\n",
+                            capture_output=True,
+                            text=True,
                         )
                         self.assertEqual(result.returncode, 0, result.stderr)
                         self.assertEqual((root / ".env.kept").read_text(), value)
@@ -128,7 +139,9 @@ class WizardTests(unittest.TestCase):
                         env_file.write_text(original)
                         result = subprocess.run(
                             ["bash", str(wizard), str(env_file), prompt],
-                            input="\n", capture_output=True, text=True,
+                            input="\n",
+                            capture_output=True,
+                            text=True,
                         )
                         self.assertNotEqual(result.returncode, 0)
                         self.assertIn("WIZARD_TOKEN", result.stderr)

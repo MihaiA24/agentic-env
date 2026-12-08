@@ -22,23 +22,36 @@ class MergeTests(unittest.TestCase):
     """Real `git merge-file` on package trees; only the remote lookup and download are replaced."""
 
     def _run(
-        self, root: Path, pinned: dict[str, str], latest: dict[str, str], local: dict[str, str],
+        self,
+        root: Path,
+        pinned: dict[str, str],
+        latest: dict[str, str],
+        local: dict[str, str],
         source: str = "./vendored",
     ) -> int:
         _write(root / "pinned" / "skills", pinned)
         _write(root / "latest" / "skills", latest)
         _write(root / "vendored", local)
         config = root / "packs.json"
-        config.write_text(json.dumps({
-            "packs": [{
-                "name": "pack", "source": source, "label": "pack",
-                "upstream": {"repo": "owner/repo", "ref": PINNED, "path": "skills"},
-                "skills": [
-                    {"name": "alpha", "renames": {"GLOSSARY-FORMAT.md": "CONTEXT-FORMAT.md"}},
-                    "local-only",
-                ],
-            }],
-        }), encoding="utf-8")
+        config.write_text(
+            json.dumps(
+                {
+                    "packs": [
+                        {
+                            "name": "pack",
+                            "source": source,
+                            "label": "pack",
+                            "upstream": {"repo": "owner/repo", "ref": PINNED, "path": "skills"},
+                            "skills": [
+                                {"name": "alpha", "renames": {"GLOSSARY-FORMAT.md": "CONTEXT-FORMAT.md"}},
+                                "local-only",
+                            ],
+                        }
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
         trees = {PINNED: root / "pinned", LATEST: root / "latest"}
         with (
             patch.object(skill_merge, "latest_ref", return_value=LATEST),
@@ -88,7 +101,13 @@ class MergeTests(unittest.TestCase):
             alpha = root / "vendored" / "alpha"
             self.assertEqual(code, 1)
             merged = (alpha / "SKILL.md").read_text(encoding="utf-8")
-            for marker in ("<<<<<<< local", "line 4 local", "||||||| owner/repo@", "line 4 upstream", ">>>>>>> owner/repo@"):
+            for marker in (
+                "<<<<<<< local",
+                "line 4 local",
+                "||||||| owner/repo@",
+                "line 4 upstream",
+                ">>>>>>> owner/repo@",
+            ):
                 self.assertIn(marker, merged)
             # Deleted upstream but adapted here: kept for a human to decide.
             self.assertEqual((alpha / "kept.md").read_text(encoding="utf-8"), "adapted\n")
@@ -228,8 +247,9 @@ class MergeTests(unittest.TestCase):
             )
             self.assertEqual(code, 1)
             alpha = root / "vendored" / "alpha"
-            self.assertEqual(sorted(p.relative_to(alpha).as_posix() for p in alpha.rglob("*")),
-                             ["SKILL.md", "refs", "refs/a.md"])
+            self.assertEqual(
+                sorted(p.relative_to(alpha).as_posix() for p in alpha.rglob("*")), ["SKILL.md", "refs", "refs/a.md"]
+            )
             self.assertEqual((alpha / "SKILL.md").read_text(encoding="utf-8"), BODY)
 
     def test_upstream_executable_bit_change_is_reported(self) -> None:

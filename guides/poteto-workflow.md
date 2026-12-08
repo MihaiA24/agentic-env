@@ -4,7 +4,7 @@ This guide sets up one repository so that agents can prove their own changes. Yo
 
 Steps 0–4 run once per repository. Step 5 is the daily loop and step 6 is the upkeep. Step 7 applies only when the problem or design is unclear.
 
-[About the pstack workflow](poteto-workflow-background.md) summarises Lauren Tan's articles and talk, lists what this stack uses in place of her tools, and gives the reasons behind steps 1–4 and 6. You can follow the steps without it.
+[About the pstack workflow](poteto-workflow-background.md) summarises Lauren Tan's articles, talk and post, lists what this stack uses in place of her tools, and gives the reasons behind steps 1–4 and 6. You can follow the steps without it.
 
 ## 0. Prepare the host
 
@@ -37,17 +37,20 @@ API, and document the launch command and prerequisites.
 
 ### Add static guardrails
 
-Set up lint rules, types, and import boundaries before agents write much code in the repository. This section has two prompts. Send the ones that apply, in this order.
+Set up types, lint rules, a formatter, dead-code detection and import boundaries before agents write much code in the repository. This section has two prompts. Send the ones that apply, in this order.
 
-1. One command may already run every check locally and in CI, with the compiler's strict mode and the linter as errors. If it does, and you have seen each check fail on a violation and pass without it, skip this prompt. Otherwise, turn on what the stack already ships:
+1. One command may already run every check locally and in CI: the compiler's strict mode, the linter and the formatter as errors, and a check for dead code. If it does, and you have seen each check fail on a violation and pass without it, skip this prompt. Otherwise, turn on what the stack already ships:
 
    ```text
-   Turn on [compiler]'s strict mode and [linter] for this repository, as
-   errors. Fix the violations if there are few; otherwise fail only on new
-   ones. Make one command run every check, and point CI at it. Ask before
-   adding a dev dependency. Show me each check failing on a scratch
-   violation, then passing after the revert.
+   Turn on [compiler]'s strict mode, [linter], [formatter] and a check for
+   dead code and unused exports in this repository, as errors. Forbid
+   imports between [layers]. Fix the violations if there are few;
+   otherwise fail only on new ones. Make one command run every check, and
+   point CI at it. Ask before adding a dev dependency. Show me each check
+   failing on a scratch violation, then passing after the revert.
    ```
+
+   Name the layers that must not import each other, such as Electron's main-process and renderer directories, or delete that sentence.
 
 2. For each misuse that you have already corrected agents on here, and that `/correct` has not banned yet, run `/correct`. If you have none, skip this prompt. [Step 6](#6-keep-the-verifier-sharp) covers the mistakes that agents make later.
 
@@ -176,7 +179,7 @@ As the map grows, keep it sweepable. Group the README index by area and order it
 
 Treat the verifier as product code. When the CLI breaks or slows agents down, fix it before other work.
 
-When agents make the same class of mistake twice, run `/correct`. It turns the class into an architecture change, a type, a lint or a test that fails on the old mistake, and documentation comes last. Prefer this to another `AGENTS.md` line. When the pattern is already common, a new lint first blocks only new occurrences. Then clean up the old ones in their own commits and delete deprecated code, because the next agent copies whatever it finds.
+When agents make the same class of mistake twice, run `/correct`. It turns the class into an architecture change, a type, a lint or a test that fails on the old mistake, and documentation comes last. Prefer this to another `AGENTS.md` line. When the pattern is already common, a new lint first blocks only new occurrences. Then clean up the old ones in their own commits with a codemod that edits the syntax tree, such as ast-grep, not find-and-replace, and delete deprecated code, because the next agent copies whatever it finds.
 
 ## 7. Resolve unclear problems and designs
 

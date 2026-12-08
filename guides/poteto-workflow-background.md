@@ -2,13 +2,14 @@
 
 This page is background for [Apply the pstack workflow to a repository](poteto-workflow.md). It summarises the ideas behind that guide's steps, lists what this stack uses in place of pstack's own tools, and gives the reasons behind steps 1–4 and 6. Nothing here is a required step, and the step numbers refer to the guide.
 
-Lauren Tan (@poteto) explains how she works with pstack in two articles and a talk:
+Lauren Tan (@poteto) explains how she works with pstack in two articles, a talk and a post:
 
 - [Part 1: Verification is all you need](https://x.com/poteto/status/2094457600259842065) ([local copy](../poteto/pstack-part-1.md))
 - [Part 2: The art of supervising someone smarter than you](https://x.com/poteto/article/2097732320606507506) ([local copy](../poteto/pstack-part-2.md))
 - [All Code Is Slop (Except Mine)](https://www.youtube.com/watch?v=O_zcc6Xl12g), a talk
+- [The techniques behind the talk](https://x.com/poteto/status/2130046873268334977), a post
 
-[What the articles say](#what-the-articles-say) and [what the talk adds](#what-the-talk-adds) summarise each idea and link the step that applies it. Her example verifier for a fictional app is [poteto/verification-skill-example](https://github.com/poteto/verification-skill-example). Steps 2, 5 and 6 adopt its checkout isolation, proof rules, cross-feature journeys and map layout. It has no licence and omits its driver script, so this repository links to it instead of copying it.
+[What the articles say](#what-the-articles-say), [what the talk adds](#what-the-talk-adds) and [what the post adds](#what-the-post-adds) summarise each idea and link the step that applies it. Her example verifier for a fictional app is [poteto/verification-skill-example](https://github.com/poteto/verification-skill-example). Steps 2, 5 and 6 adopt its checkout isolation, proof rules, cross-feature journeys and map layout. It has no licence and omits its driver script, so this repository links to it instead of copying it.
 
 ## What the articles say
 
@@ -52,6 +53,17 @@ The talk reports the results on her team's agent app: 11,000 pull requests shipp
 - **Test UI properties.** [Bombadil](https://github.com/antithesishq/bombadil) runs property-based tests on UIs and has caught UI bugs for her team. This stack does not install it.
 - **Foundations before factories.** Automating a loop that produces slop produces more slop. On each release her team runs an agent that fuzzes the app like a user and opens fix pull requests that merge automatically. That works because the codebase makes most pull requests good by default. This stack does not install that release agent.
 
+## What the post adds
+
+The post lists the techniques from the talk in seven layers: codebase shape, static analysis, testing, formal methods, runtime, the feedback loop, and agent judgment. Most of them turn agent judgment into deterministic checks. Rules, skills, prompts and code review are left for what no tool can decide.
+
+- **Evaluate the prose.** Rules and skills must be evaluated to show that they improve outcomes. This repository evaluates its agent rules file with [`evals/agent_rules.py`](../evals/agent_rules.py): each scenario runs with the file and without it, and deterministic checks grade the runs. Its skills have no eval yet.
+- **Static analysis includes a formatter and dead-code detection.** Agents copy code that nothing calls as readily as live code. → [Step 1](poteto-workflow.md#add-static-guardrails)
+- **Favour integration and end-to-end tests over unit tests.** Step 3's checks run a whole scenario and compare it with an approved expected result, as golden tests do. → [Step 3](poteto-workflow.md#3-add-checks-and-approve-them-with-a-fresh-agent)
+- **Mutation testing shows whether a test catches a bug.** In step 3 the fresh agent breaks the product code once for each check, which is mutation testing by hand. → [Step 3](poteto-workflow.md#3-add-checks-and-approve-them-with-a-fresh-agent)
+- **Codemods edit the syntax tree.** A repository-wide cleanup uses a tool such as ast-grep, not find-and-replace. → [Step 6](poteto-workflow.md#6-keep-the-verifier-sharp)
+- **The rest stays out.** Formal methods, property-based and differential testing, and runtime checks in production are not installed, for the reasons in [what the talk adds](#what-the-talk-adds).
+
 ## What this stack uses instead
 
 | In the articles and talk | In this stack |
@@ -65,14 +77,15 @@ The talk reports the results on her team's agent app: 11,000 pull requests shipp
 | Multi-phase plan playbook | `/to-spec` or `/to-tickets` |
 | Dr Eggbot, routines and automations | Not included. Step 6 says how to schedule runs yourself. |
 | Gardening by hand | `/correct` turns a mistake made twice into a lint, type or check |
-| Lint bans and a dependency graph analyzer | `/correct` adds each ban and import boundary with the repository's own tools. Step 1 covers the patterns you already know agents misuse, and step 6 turns each mistake made twice into a check. |
+| Lint bans and a dependency graph analyzer | Step 1's first prompt forbids imports between the layers you name. `/correct` adds each ban with the repository's own tools: step 1 covers the patterns you already know agents misuse, and step 6 turns each mistake made twice into a check. |
+| Evals for rules and skills | [`evals/agent_rules.py`](../evals/agent_rules.py) for the agent rules file. No skill has an eval yet. |
 | A ban on about 99% of comments | Not adopted. `/correct` blocks disable comments on bans and proves the block, and it reads comments that justify a workaround as evidence of a mistake class. pstack's `/no-comments` needs Cursor-only agents. |
 
 ## Why the steps work this way
 
 ### Step 1: static checks run before the verifier
 
-Lint rules, types and import boundaries fail a bad change on every run, before you or the verifier look at it. The verifier in step 2 then covers what they cannot express.
+Types, lint rules, the formatter, dead-code detection and import boundaries fail a bad change on every run, before you or the verifier look at it. The verifier in step 2 then covers what they cannot express.
 
 The first prompt turns on the checks the stack already ships and makes one command run them, locally and in CI. `/correct` then adds each ban that is specific to the repository, with the repository's own tools. It fixes the class at the highest level that works, from architecture down to a lint whose error names the replacement.
 

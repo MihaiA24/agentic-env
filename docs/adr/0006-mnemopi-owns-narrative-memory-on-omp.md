@@ -11,7 +11,7 @@ On the primary harness (OMP), Mnemopi owns narrative memory. `agentmemory` is un
 
 ## Considered options
 
-1. **Hindsight** — deferred, not rejected on merit. Its measured strength, structured extraction, is Mnemopi's measured weakness. But it needs a service on `localhost:8888` plus a database to run, upgrade and back up on a laptop. The structured knowledge it would produce also duplicates what `CONTEXT.md` and `docs/adr/*.md` already own canonically under ADR 0002.
+1. **Hindsight** — deferred, not rejected on merit. Its measured strength, structured extraction, is Mnemopi's measured weakness. But it needs a service on `localhost:8888` plus a database to run, upgrade and back up on a laptop. The structured knowledge it would produce also duplicates what `CONTEXT.md` and `docs/adr/*.md` already own canonically under ADR 0011.
 2. **`local`** (OMP's own summary pipeline) — no vector store and no service, but never exercised here. Choosing it would trade a known quantity for an unknown one.
 3. **Keep both Mnemopi and agentmemory** — rejected. It injects roughly 1,900 tokens per session for a store nothing queries, and with two owners a recall failure cannot be attributed to either.
 
@@ -27,7 +27,7 @@ This stack therefore treats Mnemopi as a per-project transcript index and does n
 ## Consequences
 
 - `mnemopi.polyphonicRecall` stays `false`. Enabling it adds the graph and fact voices to recall, which injects the noise documented above into the prompt.
-- Durable decisions still go to `CONTEXT.md` and ADRs. ADR 0002's rule that plain text is canonical is unchanged, and it is what makes this choice affordable.
-- Supersedes ADR 0002 only for the primary harness. Hermes, Claude Code and Codex keep their current wiring until the secondary-agent question is decided.
+- Durable decisions still go to `CONTEXT.md` and ADRs. ADR 0011's rule that plain text is canonical is what makes this choice affordable.
+- Applies to the primary harness only. Hermes, Claude Code and Codex keep their current wiring until the secondary-agent question is decided.
 - Flip trigger: when "what did we decide about X" returns unrelated transcript text instead of the decision, the upgrade is worth its cost.
 - **At flip time, re-evaluate Hindsight against mem0 rather than assuming Hindsight.** mem0 published 94.4% on LongMemEval in April 2026, against Hindsight's 91.4% from December 2025, which contradicts Hindsight's claim to be the "most accurate agent memory system ever tested". The numbers cannot be reconciled: different answerers and judges, and neither vendor ran the other. Still, the ordering is no longer obvious. mem0's headline number is for its managed platform only, a different deployment from a self-hosted service.

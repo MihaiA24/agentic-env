@@ -16,7 +16,7 @@ Roles differ by harness:
 
 Rule: if losing a generated store would lose project truth, record the fact in plain text too.
 
-On OMP, the core owns context I/O and Mnemopi owns narrative memory (ADR-0006). `lean-ctx` was dropped from OMP on 2026-08-11 (ADR-0008 pre-registered fallback) and removed from the whole stack on 2026-09-02 (ADR-0009). `codebase-memory-mcp` left the OMP roots on 2026-11-16 because its litmus never fired (DECISIONS §5). The binary stays installed, Hermes stays wired, and an OMP project that needs the graph mounts it in its own `.omp/mcp.json`.
+On OMP, the core owns context I/O and Mnemopi owns narrative memory (ADR-0006). `lean-ctx` was dropped from OMP on 2026-08-11 by a pre-registered fallback and removed from the whole stack on 2026-09-02 (ADR-0009). `codebase-memory-mcp` left the OMP roots on 2026-11-16 because its litmus never fired (DECISIONS §5). The binary stays installed, Hermes stays wired, and an OMP project that needs the graph mounts it in its own `.omp/mcp.json`.
 
 ## Repository template
 
@@ -49,7 +49,7 @@ _Avoid_: vague synonym, overloaded synonym
 docs/adr/0001-short-decision-title.md
 ```
 
-ADRs are append-only history by default. Supersede with a new ADR when direction changes. Edit an old ADR only for typo or clarity fixes.
+When the code moves on from an ADR, write a new ADR for the new decision, list the old approach under its Considered Options with why it was dropped, and delete the old ADR; git keeps it. Edit a current ADR for typo or clarity fixes.
 
 ## What goes where
 
@@ -125,7 +125,7 @@ Run this when opening a repo for agent work:
 ## Retention
 
 - `CONTEXT.md`: keep only current canonical language.
-- ADRs: keep forever; supersede with a new ADR when direction changes.
+- ADRs: keep only current decisions. When direction changes, write a new ADR and delete the old one, as described under `docs/adr/` above; git keeps it.
 - `agentmemory`: keep project sessions for Hermes and let its lifecycle/decay manage recall quality.
 - Mnemopi: OMP's sole narrative-memory owner; treat it as transcript recall, not the canonical record.
 - `codebase-memory-mcp`: disposable, rebuildable index. Commit its shared graph artifact only if the team wants faster shared bootstrap.

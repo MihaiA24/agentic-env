@@ -14,6 +14,8 @@ import tempfile
 import urllib.request
 from pathlib import Path
 
+from rich.markup import escape
+
 from .common import (
     Option,
     ask,
@@ -110,14 +112,33 @@ def _install_hermes(non_interactive: bool) -> bool:
     return True
 
 
-def _install_omp(non_interactive: bool, *, force: bool = False) -> bool:
-    if not force and cmd_version_at_least("omp", STACK_VERSION_FLOORS["omp"]):
+def _self_update(label: str, binary: str) -> bool:
+    """Run the agent's own `update`, which skips an install already at the latest release."""
+    info(f"Updating {label} with `{binary} update`...")
+    try:
+        output = run([binary, "update"])
+    except (OSError, subprocess.CalledProcessError) as exc:
+        warn(f"{label}: `{binary} update` failed: {exc}")
+        return False
+    # The updater's last line says what it did: "Already up to date", or why it could not update.
+    verdict = escape(output.strip().rpartition("\n")[2].strip()) or "finished"
+    if not cmd_version_at_least(binary, STACK_VERSION_FLOORS[binary]):
+        warn(f"{label}: below the reviewed version after `{binary} update`: {verdict}")
+        return False
+    ok(f"{label}: `{binary} update`: {verdict}")
+    return True
+
+
+def _install_omp(non_interactive: bool, *, update: bool = False) -> bool:
+    if update and cmd_exists("omp"):
+        return _self_update("OMP / Oh My Pi", "omp")
+    if not update and cmd_version_at_least("omp", STACK_VERSION_FLOORS["omp"]):
         if not ask(
             "Reinstall OMP / Oh My Pi", default=False, non_interactive=non_interactive
         ):
             skip("OMP / Oh My Pi: at or above the reviewed version")
             return True
-    elif not force and cmd_exists("omp"):
+    elif not update and cmd_exists("omp"):
         warn("OMP / Oh My Pi: below the reviewed version; installing the latest release")
 
     info("Installing OMP / Oh My Pi...")
@@ -199,6 +220,7 @@ def _install_omp_release() -> bool:
         return False
 
     install_dir = Path(os.environ.get("PI_INSTALL_DIR") or Path.home() / ".local" / "bin")
+    installed = install_dir / "omp"
     floor = STACK_VERSION_FLOORS["omp"]
     temporary: str | None = None
     try:
@@ -212,7 +234,7 @@ def _install_omp_release() -> bool:
         if not cmd_version_at_least(temporary, floor):
             warn("OMP / Oh My Pi: downloaded executable fails the reviewed version floor")
             return False
-        os.replace(temporary, install_dir / "omp")
+        os.replace(temporary, installed)
         temporary = None
     except Exception as exc:
         warn(f"OMP / Oh My Pi: failed to install {tag}/{asset}: {exc}")
@@ -221,30 +243,57 @@ def _install_omp_release() -> bool:
         if temporary is not None:
             with contextlib.suppress(OSError):
                 os.remove(temporary)
-    installed = install_dir / "omp"
-    info(f"OMP / Oh My Pi: installed {tag} to {installed}")
-    # A different omp earlier on PATH wins, whatever its version; report it
-    # rather than touch it. Aliases resolving to the installed file are fine.
-    on_path = shutil.which("omp")
-    if on_path is None or not os.path.samefile(on_path, installed):
-        warn(f"OMP / Oh My Pi: `omp` on PATH ({on_path or 'not found'}) is not {installed}")
-        warn(f"OMP / Oh My Pi: put {install_dir} first on PATH or remove the other omp")
-        return False
-    return True
+    info(f"OMP / Oh My Pi: installed {tag} to {escape(str(installed))}")
+    return _is_first_on_path("OMP / Oh My Pi", installed)
 
 
-def _install_codex(non_interactive: bool, *, force: bool = False) -> bool:
+def _is_first_on_path(label: str, installed: Path) -> bool:
+    """Whether PATH resolves the command `installed.name` to the file `installed`, directly
+    or through a symlink. Warns otherwise; another executable earlier on PATH is never touched."""
+    binary, on_path = installed.name, shutil.which(installed.name)
+    try:
+        same = on_path is not None and os.path.samefile(on_path, installed)
+    except OSError:
+        same = False
+    if same:
+        return True
+    where = escape(str(installed.parent))
+    if on_path is None:
+        warn(f"{label}: `{binary}` is not on PATH; add {where} to PATH")
+    else:
+        warn(f"{label}: `{binary}` on PATH ({escape(on_path)}) is not {escape(str(installed))}")
+        warn(f"{label}: put {where} first on PATH or remove the other {binary}")
+    return False
+
+
+def _install_codex(non_interactive: bool, *, update: bool = False) -> bool:
     if not cmd_exists("npm"):
         warn("npm is required to install OpenAI Codex CLI")
         return False
 
-    if not force and cmd_version_at_least("codex", STACK_VERSION_FLOORS["codex"]):
+    if update and cmd_exists("codex"):
+        try:
+            latest = subprocess.run(
+                ["npm", "view", OPENAI_CODEX_PACKAGE, "version"],
+                capture_output=True, text=True, check=True, timeout=60,
+            ).stdout.strip()
+        except (OSError, subprocess.SubprocessError) as exc:
+            warn(f"OpenAI Codex CLI: latest-release lookup failed, reinstalling: {exc}")
+            latest = ""
+        # The floor too: a stale registry mirror must not keep a below-floor install.
+        if cmd_version_at_least("codex", latest) and cmd_version_at_least(
+            "codex", STACK_VERSION_FLOORS["codex"]
+        ):
+            skip(f"OpenAI Codex CLI: at or above the latest release ({latest})")
+            return True
+
+    if not update and cmd_version_at_least("codex", STACK_VERSION_FLOORS["codex"]):
         if not ask(
             "Reinstall OpenAI Codex CLI", default=False, non_interactive=non_interactive
         ):
             skip("OpenAI Codex CLI: at or above the reviewed version")
             return True
-    elif not force and cmd_exists("codex"):
+    elif not update and cmd_exists("codex"):
         warn("OpenAI Codex CLI: below the reviewed version; installing the latest release")
 
     info("Installing OpenAI Codex CLI...")
@@ -253,6 +302,18 @@ def _install_codex(non_interactive: bool, *, force: bool = False) -> bool:
     except (OSError, subprocess.CalledProcessError) as exc:
         warn(f"OpenAI Codex CLI: npm install failed: {exc}")
         return False
+    try:
+        prefix = subprocess.run(
+            ["npm", "prefix", "-g"], capture_output=True, text=True, check=True, timeout=60,
+        ).stdout.rstrip("\n")  # Only npm's line end: a path may end in a space.
+    except (OSError, subprocess.SubprocessError) as exc:
+        warn(f"OpenAI Codex CLI: npm prefix lookup failed: {exc}")
+        return False
+    if not os.path.isabs(prefix):
+        warn(f"OpenAI Codex CLI: `npm prefix -g` printed no absolute path: {escape(repr(prefix))}")
+        return False
+    if not _is_first_on_path("OpenAI Codex CLI", Path(prefix, "bin", "codex")):
+        return False
     if not cmd_version_at_least("codex", STACK_VERSION_FLOORS["codex"]):
         warn("OpenAI Codex CLI: installed version is below the reviewed version")
         return False
@@ -260,14 +321,16 @@ def _install_codex(non_interactive: bool, *, force: bool = False) -> bool:
     return True
 
 
-def _install_claude(non_interactive: bool, *, force: bool = False) -> bool:
-    if not force and cmd_version_at_least("claude", STACK_VERSION_FLOORS["claude"]):
+def _install_claude(non_interactive: bool, *, update: bool = False) -> bool:
+    if update and cmd_exists("claude"):
+        return _self_update("Claude Code", "claude")
+    if not update and cmd_version_at_least("claude", STACK_VERSION_FLOORS["claude"]):
         if not ask(
             "Reinstall Claude Code", default=False, non_interactive=non_interactive
         ):
             skip("Claude Code: at or above the reviewed version")
             return True
-    elif not force and cmd_exists("claude"):
+    elif not update and cmd_exists("claude"):
         warn("Claude Code: below the reviewed version; installing the latest release")
 
     info("Installing Claude Code...")
@@ -339,8 +402,9 @@ def _parse(argv: list[str]) -> argparse.Namespace:
         "--update",
         action="store_true",
         help=(
-            "Install the latest OMP, Codex and Claude Code releases even when the "
-            "installed ones meet the reviewed floor; Hermes stays pinned"
+            "Update OMP, Codex and Claude Code, skipping ones already current: installed OMP "
+            "and Claude Code run their own `update`; Codex reinstalls unless at or above both "
+            "npm's latest release and the reviewed version; Hermes stays pinned"
         ),
     )
     parser.add_argument("--yes", action="store_true", help="Assume defaults in prompts")
@@ -369,9 +433,9 @@ def main(argv: list[str] | None = None) -> int:
 
     installers = [
         (Option("hermes", "Hermes Agent", True), _install_hermes),
-        (Option("omp", "OMP / Oh My Pi", True), lambda yes: _install_omp(yes, force=args.update)),
-        (Option("codex", "OpenAI Codex CLI", True), lambda yes: _install_codex(yes, force=args.update)),
-        (Option("claude", "Claude Code", True), lambda yes: _install_claude(yes, force=args.update)),
+        (Option("omp", "OMP / Oh My Pi", True), lambda yes: _install_omp(yes, update=args.update)),
+        (Option("codex", "OpenAI Codex CLI", True), lambda yes: _install_codex(yes, update=args.update)),
+        (Option("claude", "Claude Code", True), lambda yes: _install_claude(yes, update=args.update)),
         (Option("t3code", "T3 Code desktop (macOS/Homebrew)"), lambda _: _install_desktop_client("t3code")),
         (Option("pycharm", "PyCharm desktop (macOS/Homebrew)"), lambda _: _install_desktop_client("pycharm")),
     ]

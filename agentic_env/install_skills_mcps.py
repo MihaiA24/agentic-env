@@ -14,7 +14,7 @@ import subprocess
 import sys
 import tempfile
 from collections.abc import Iterable
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from dataclasses import dataclass, field
 
 import questionary
@@ -81,6 +81,16 @@ class SkillUpstream:
 
 
 @dataclass(frozen=True)
+class SkillOrigin:
+    """Upstream directories a local skill condenses or ports by hand; drift compares
+    them at `ref` with upstream today. `paths` are glob patterns inside the repo."""
+
+    repo: str
+    ref: str
+    paths: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class SkillPack:
     name: str
     source: str
@@ -89,6 +99,10 @@ class SkillPack:
     descriptions: dict[str, str] = field(default_factory=dict)
     # None when neither an `upstream` block nor an `owner/repo#ref` source pins one.
     upstream: SkillUpstream | None = None
+    # Per skill: upstream directories it is derived from by hand, and upstream files
+    # it keeps under a local name (`{upstream path: local path}`, inside the package).
+    derived_from: dict[str, tuple[SkillOrigin, ...]] = field(default_factory=dict)
+    renames: dict[str, dict[str, str]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -145,6 +159,30 @@ class SkillInstallPlan:
     do_agent_rules: bool
 
 
+def _inside(value: object) -> bool:
+    """A relative POSIX path, without surrounding whitespace, that stays inside its root."""
+    return (
+        isinstance(value, str) and bool(value) and value == value.strip()
+        and not value.startswith("/") and ".." not in value.split("/")
+    )
+
+
+def _parse_origins(payload: object) -> tuple[SkillOrigin, ...] | None:
+    if not isinstance(payload, list):
+        return None
+    origins: list[SkillOrigin] = []
+    for item in payload:
+        repo, ref, paths = (item.get(key) if isinstance(item, dict) else None for key in ("repo", "ref", "paths"))
+        if not (
+            isinstance(repo, str) and re.fullmatch(r"[\w.-]+/[\w.-]+", repo)
+            and isinstance(ref, str) and ref.strip()
+            and isinstance(paths, list) and paths and all(_inside(path) for path in paths)
+        ):
+            return None
+        origins.append(SkillOrigin(repo=repo, ref=ref.strip(), paths=tuple(paths)))
+    return tuple(origins)
+
+
 def _parse_skill_pack_config(payload: object, path: Path) -> SkillManifest | None:
     if not isinstance(payload, dict):
         warn(f"Invalid skill-pack config in {path}: expected object")
@@ -197,19 +235,34 @@ def _parse_skill_pack_config(payload: object, path: Path) -> SkillManifest | Non
 
         skill_values: list[str] = []
         skill_descriptions: dict[str, str] = {}
+        skill_origins: dict[str, tuple[SkillOrigin, ...]] = {}
+        skill_renames: dict[str, dict[str, str]] = {}
         for raw_skill in skills_payload:
+            origins: tuple[SkillOrigin, ...] | None = ()
+            renames: object = {}
             if isinstance(raw_skill, str):
                 skill, description = raw_skill.strip(), ""
             elif isinstance(raw_skill, dict) and isinstance(raw_skill.get("name"), str):
                 skill = raw_skill["name"].strip()
                 description = str(raw_skill.get("description", "")).strip()
+                origins = _parse_origins(raw_skill.get("derived_from", []))
+                renames = raw_skill.get("renames", {})
             else:
                 warn(f"Invalid skill value for pack '{name}' in {path}: {raw_skill!r}")
+                return None
+            if origins is None or not (
+                isinstance(renames, dict) and all(_inside(key) and _inside(value) for key, value in renames.items())
+            ):
+                warn(f"Invalid derived_from or renames for skill '{skill}' of pack '{name}' in {path}")
                 return None
             if skill and skill not in skill_values:
                 skill_values.append(skill)
                 if description:
                     skill_descriptions[skill] = description
+                if origins:
+                    skill_origins[skill] = origins
+                if renames:
+                    skill_renames[skill] = renames
 
         raw_aliases: list[str] = []
         for raw_alias in aliases_payload:
@@ -246,6 +299,11 @@ def _parse_skill_pack_config(payload: object, path: Path) -> SkillManifest | Non
                 warn(f"Invalid upstream {key} for pack '{name}' in {path}: {value!r}")
                 return None
             upstream_fields[key] = value.strip()
+        # Windows parsing is the strictest: it also roots `\skills` and `C:skills`, and reads both separators.
+        scope = PureWindowsPath(upstream_fields.get("path", ""))
+        if scope.anchor or ".." in scope.parts:
+            warn(f"Invalid upstream path for pack '{name}' in {path}: it must stay inside the upstream repository")
+            return None
 
         # Resolve available metadata once; legacy partial blocks remain usable
         # for installation but cannot support an upstream comparison.
@@ -264,6 +322,8 @@ def _parse_skill_pack_config(payload: object, path: Path) -> SkillManifest | Non
             skills=tuple(skill_values),
             descriptions=skill_descriptions,
             upstream=upstream,
+            derived_from=skill_origins,
+            renames=skill_renames,
         )
 
     profiles_payload = payload.get("profiles", {"default": list(packs)})

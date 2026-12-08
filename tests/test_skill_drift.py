@@ -6,6 +6,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import tarfile
 import tempfile
@@ -479,10 +480,11 @@ class RemoteComparisonTests(unittest.TestCase):
         )
         return config
 
-    def _check(self, root: Path, config: Path, *, newest="b" * 40, pinned=True, latest=True):
+    def _check(self, root: Path, config: Path, *, newest="b" * 40, pinned=True, latest=True, extra=None):
         trees = {
             "a" * 40: root / "pinned" if pinned else None,
             "b" * 40: root / "latest" if latest else None,
+            **(extra or {}),
         }
         stdout = io.StringIO()
         with (
@@ -595,6 +597,40 @@ class RemoteComparisonTests(unittest.TestCase):
             self.assertEqual(rows["alpha"]["upstream"], "local")
             self.assertEqual(rows["alpha"]["local_upstream"], "local")
             self.assertEqual(rows["beta"]["upstream"], "ok")
+
+    def test_derived_from_origins_compare_reviewed_ref_with_latest(self) -> None:
+        """A hand-ported skill tracks the upstream directories it came from."""
+        reviewed = "c" * 40
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            config = self._fixture(root)
+            payload = json.loads(config.read_text(encoding="utf-8"))
+            payload["packs"][0]["skills"][0] = {
+                "name": "alpha",
+                "derived_from": [{"repo": "other/origin", "ref": reviewed, "paths": ["origin/council-*"]}],
+            }
+            config.write_text(json.dumps(payload), encoding="utf-8")
+            for tree in ("reviewed", "latest"):
+                _write_skill(root / tree / "origin", "council-one", "council\n")
+            trees = {reviewed: root / "reviewed"}
+
+            code, rows = self._check(root, config, extra=trees)
+            self.assertEqual((code, rows["alpha"]["derived"], rows["beta"]["derived"]), (0, "ok", "skipped"))
+            self.assertEqual(rows["alpha"]["derived_diff"], "")
+
+            _write_skill(root / "latest" / "origin", "council-two", "second council\n")
+            code, rows = self._check(root, config, extra=trees)
+            self.assertEqual((code, rows["alpha"]["upstream"], rows["alpha"]["derived"]), (1, "ok", "changed"))
+            self.assertIn("+second council\n", rows["alpha"]["derived_diff"])
+
+            shutil.rmtree(root / "latest" / "origin")
+            code, rows = self._check(root, config, extra=trees)
+            self.assertEqual((code, rows["alpha"]["derived"]), (1, "absent"))
+
+            # Only the origin download fails: the check is incomplete, not clean.
+            code, rows = self._check(root, config, extra={reviewed: None})
+            self.assertEqual((code, rows["alpha"]["upstream"], rows["alpha"]["derived"]), (2, "ok", "unknown"))
+            self.assertIsNone(rows["alpha"]["derived_diff"])
 
 
 class BaselineTests(unittest.TestCase):

@@ -177,7 +177,7 @@ Every tracked tool or process is in exactly one state; the state names the bar f
   - `DECISIONS_AI_TOOLING.md`: operative agent-stack decisions, one section per layer (harness, context I/O, compaction, memory, code graph, skills, hooks), each Decided → Why → Rejected → Revisit → Wiring.
   - `CONTEXT.md`: canonical vocabulary and invariants.
   - `docs/adr/*.md`: irreversible design decisions.
-  - `guides/*.md`: task-level workflow guides that apply DECISIONS §6 to host setup, project verification, and skill choice. They never override DECISIONS.
+  - `guides/*.md`: task-level workflow guides that apply DECISIONS §6 to host setup, project verification, skill choice, and [the upstream review of curated skills](guides/review-skill-upstreams.md). They never override DECISIONS.
   - `agentic_env/vendored/*/UPSTREAM.md`: provenance for each vendored pack, covering the source revision, licence, local adaptations, and update procedure.
 
 ## Skill lifecycle

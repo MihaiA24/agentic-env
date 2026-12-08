@@ -3,7 +3,7 @@
     {
       "name": "mattpocock",
       "source": "./vendored/mattpocock/skills",
-      "note": "reviewed abeeaf95660ba9e8b7c753eb38f441ca707a8823 with documented OMP/Hermes adaptations; see vendored/mattpocock/UPSTREAM.md",
+      "note": "reviewed with documented OMP/Hermes adaptations; see vendored/mattpocock/UPSTREAM.md",
       "label": "mattpocock skills",
       "aliases": [
         "mattpocock",
@@ -11,21 +11,43 @@
       ],
       "upstream": {
         "repo": "mattpocock/skills",
-        "ref": "abeeaf95660ba9e8b7c753eb38f441ca707a8823",
+        "ref": "b2fb44151ea2afdfc7a15b5928eff495285e2dc4",
         "path": "skills"
       },
       "skills": [
         { "name": "wayfinder", "description": "Map a large piece of work as decision tickets on the tracker" },
         { "name": "grill-with-docs", "description": "Grilling interview that also writes ADRs and a glossary" },
         { "name": "grilling", "description": "Relentless interview that stress-tests a plan or decision" },
-        { "name": "domain-modeling", "description": "Build the project's domain model and shared terminology" },
+        {
+          "name": "domain-modeling",
+          "description": "Build the project's domain model and shared terminology",
+          "renames": { "GLOSSARY-FORMAT.md": "CONTEXT-FORMAT.md" }
+        },
         { "name": "research", "description": "Research primary-source facts; cited reply or reusable note as needed" },
         { "name": "prototype", "description": "Build a throwaway prototype to answer a design question" },
         { "name": "to-spec", "description": "Turn the current conversation into a spec on the tracker" },
         { "name": "to-tickets", "description": "Split a plan into tracer-bullet tickets with blocking edges" },
         { "name": "codebase-design", "description": "Vocabulary for designing deep modules and placing seams" },
         { "name": "tdd", "description": "Test-first development on request: the red-green loop and its rules" },
-        { "name": "code-review", "description": "Review changes since a commit against standards and spec" },
+        {
+          "name": "code-review",
+          "description": "Review changes since a commit against standards and spec",
+          "derived_from": [
+            {
+              "repo": "cursor/plugins",
+              "ref": "dc596cc050ee187d0a3d67360e764e4c8238f543",
+              "paths": [
+                "pstack/skills/principle-prove-it-works",
+                "pstack/skills/principle-build-the-lever",
+                "pstack/skills/principle-minimize-reader-load",
+                "pstack/skills/principle-boundary-discipline",
+                "pstack/skills/principle-type-system-discipline",
+                "pstack/skills/principle-separate-before-serializing-shared-state",
+                "pstack/skills/principle-encode-lessons-in-structure"
+              ]
+            }
+          ]
+        },
         { "name": "pr", "description": "Draft a PR body: summary visual, before/after evidence, merge danger" },
         { "name": "retro", "description": "Retrospective that reports environment improvements for future runs" },
         { "name": "diagnosing-bugs", "description": "Diagnosis loop for hard bugs and performance regressions" },
@@ -38,7 +60,7 @@
     },
     {
       "name": "caveman",
-      "source": "JuliusBrussee/caveman#v4.2.0",
+      "source": "JuliusBrussee/caveman#v5.1.0",
       "label": "caveman skills",
       "aliases": [
         "caveman",
@@ -61,14 +83,24 @@
       ],
       "upstream": {
         "repo": "cursor/plugins",
-        "ref": "7a583913eb1b8d1a0ee76753d1a2cf072e7b54f9",
+        "ref": "dc596cc050ee187d0a3d67360e764e4c8238f543",
         "path": "pstack"
       },
       "skills": [
         { "name": "how", "description": "How a subsystem works, walkthroughs, where new code belongs" },
         { "name": "why", "description": "Design rationale from commits, issues, docs, and incidents" },
         { "name": "blast-radius", "description": "Find what a change breaks outside the diff, proven by running it" },
-        { "name": "review-loop", "description": "Review in rounds with one or more other models until a gate passes" },
+        {
+          "name": "review-loop",
+          "description": "Review in rounds with one or more other models until a gate passes",
+          "derived_from": [
+            {
+              "repo": "t3dotgg/tstack",
+              "ref": "1a1d7b076a633d31a33b2f3b984b7f9a9351246d",
+              "paths": ["skills/sol-loop", "skills/council"]
+            }
+          ]
+        },
         { "name": "teach", "description": "Plain layered explanation of code or a change, via how and why" },
         { "name": "unslop", "description": "Cut AI tells from any writing" },
         { "name": "create-verification-skill", "description": "Generate a project-local skill that drives your app like a user" },

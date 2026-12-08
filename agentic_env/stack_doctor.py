@@ -32,7 +32,7 @@ FIX_CODEBASE_MEMORY = "agentic-install-skills-mcps --mcp codebase-memory-mcp --y
 FIX_AGENT_RULES = "agentic-install-skills-mcps --agent-rules --yes"
 
 # Prose that re-routes native reads through an MCP; forbidden anywhere OMP
-# loads MCP definitions from (ADR-0007, ADR-0009).
+# loads MCP definitions from (ADR-0009).
 INTERCEPTION_MARKERS = ("ctx_", "shadow mode", "auto-route")
 
 

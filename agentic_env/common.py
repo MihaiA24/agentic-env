@@ -50,15 +50,16 @@ def split_csv(values: list[str] | None) -> list[str]:
     return parsed
 
 
-_VERSION_PATTERN = re.compile(r"(\d+)\.(\d+)\.(\d+)")
+_VERSION_PATTERN = re.compile(r"(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z])?")
 
 
-def _parse_version(text: str) -> tuple[int, int, int] | None:
+def _parse_version(text: str) -> tuple[int, int, int, bool] | None:
     match = _VERSION_PATTERN.search(text)
     if match is None:
         return None
-    major, minor, patch = match.groups()
-    return int(major), int(minor), int(patch)
+    major, minor, patch, prerelease = match.groups()
+    # A prerelease (`1.2.3-rc.1`) sorts below its release.
+    return int(major), int(minor), int(patch), prerelease is None
 
 
 def version_at_least(found: str, minimum: str) -> bool:
@@ -142,19 +143,24 @@ def choose(prompt: str, options: Sequence[Option | str]) -> list[str]:
     return picked
 
 
-def run(cmd: Iterable[str], *, cwd: str | None = None) -> None:
+def run(cmd: Iterable[str], *, cwd: str | None = None) -> str:
+    """Run `cmd`, raising on failure; return its output (empty when verbose streams it)."""
     command = list(cmd)
+    quiet = not _VERBOSE_OUTPUT
     result = subprocess.run(
-        command, check=False, capture_output=not _VERBOSE_OUTPUT, text=True, cwd=cwd
+        command,
+        check=False,
+        text=True,
+        cwd=cwd,
+        # Quiet runs fold stderr into stdout so the output keeps its emission order.
+        stdout=subprocess.PIPE if quiet else None,
+        stderr=subprocess.STDOUT if quiet else None,
     )
     if result.returncode != 0:
         if result.stdout:
             warn(result.stdout.rstrip())
-        if result.stderr:
-            warn(result.stderr.rstrip())
-        raise subprocess.CalledProcessError(
-            result.returncode, command, output=result.stdout, stderr=result.stderr
-        )
+        raise subprocess.CalledProcessError(result.returncode, command, output=result.stdout)
+    return result.stdout or ""
 
 
 def is_valid_sha256(value: str | None) -> bool:

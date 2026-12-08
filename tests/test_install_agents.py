@@ -4,6 +4,7 @@ import contextlib
 import hashlib
 import os
 import shlex
+import shutil
 import sys
 import tempfile
 import threading
@@ -314,8 +315,10 @@ class UpdateTests(unittest.TestCase):
     def setUp(self) -> None:
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
-        self.bin = Path(temporary.name)
-        self.log = self.bin / "calls.log"
+        self.prefix = Path(temporary.name)
+        self.bin = self.prefix / "bin"
+        self.bin.mkdir()
+        self.log = self.prefix / "calls.log"
         patchers = (
             patch.dict(os.environ, {"PATH": str(self.bin)}),
             patch.object(install_agents, "_install_omp_release", return_value=True),
@@ -326,12 +329,14 @@ class UpdateTests(unittest.TestCase):
             self.addCleanup(patcher.stop)
 
     def fake(self, name: str, output: str, *, fail: str = "never") -> None:
-        """Stand-in `name`: logs its arguments, exits 1 when the first is `fail`, else prints `output`."""
+        """Stand-in `name`: logs its arguments, exits 1 when the first is `fail`, answers
+        `prefix` with the stand-in npm prefix, else prints `output`."""
         script = self.bin / name
         script.write_text(
             f'#!/bin/sh\necho "{name} $*" >> {shlex.quote(str(self.log))}\n'
-            f"[ \"$1\" = {shlex.quote(fail)} ] && exit 1\necho {name}: warning >&2\n"
-            f"printf '%s\\n' {shlex.quote(output)}\n"
+            f"[ \"$1\" = {shlex.quote(fail)} ] && exit 1\n"
+            f"[ \"$1\" = prefix ] && echo {shlex.quote(str(self.prefix))} && exit 0\n"
+            f"echo {name}: warning >&2\nprintf '%s\\n' {shlex.quote(output)}\n"
         )
         script.chmod(0o755)
 
@@ -374,6 +379,14 @@ class UpdateTests(unittest.TestCase):
                 self.fake("npm", latest, fail=fail)
                 self.assertEqual(install_agents._install_codex(True, update=True), succeeds)
                 self.assertEqual(any(call.startswith("npm install") for call in self.calls()), installs)
+        # Another codex earlier on PATH runs instead of npm's: fail even when it meets the floor.
+        self.fake("codex", "codex-cli 99.0.0")
+        shadow = self.prefix / "shadow"
+        shadow.mkdir()
+        shutil.copy(self.bin / "codex", shadow / "codex")
+        self.fake("npm", "99.1.0")
+        with patch.dict(os.environ, {"PATH": f"{shadow}{os.pathsep}{self.bin}"}):
+            self.assertFalse(install_agents._install_codex(True, update=True))
 
 
 class InstallAgentsTests(unittest.TestCase):

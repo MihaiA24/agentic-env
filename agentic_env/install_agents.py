@@ -244,14 +244,21 @@ def _install_omp_release() -> bool:
                 os.remove(temporary)
     installed = install_dir / "omp"
     info(f"OMP / Oh My Pi: installed {tag} to {installed}")
-    # A different omp earlier on PATH wins, whatever its version; report it
-    # rather than touch it. Aliases resolving to the installed file are fine.
-    on_path = shutil.which("omp")
-    if on_path is None or not os.path.samefile(on_path, installed):
-        warn(f"OMP / Oh My Pi: `omp` on PATH ({on_path or 'not found'}) is not {installed}")
-        warn(f"OMP / Oh My Pi: put {install_dir} first on PATH or remove the other omp")
-        return False
-    return True
+    return _first_on_path("OMP / Oh My Pi", "omp", installed)
+
+
+def _first_on_path(label: str, binary: str, installed: Path) -> bool:
+    """Whether `binary` on PATH is `installed`. A different one earlier on PATH wins,
+    whatever its version; report it rather than touch it. Aliases resolving to it are fine."""
+    on_path = shutil.which(binary)
+    try:
+        found = on_path is not None and os.path.samefile(on_path, installed)
+    except OSError:
+        found = False
+    if not found:
+        warn(f"{label}: `{binary}` on PATH ({on_path or 'not found'}) is not {installed}")
+        warn(f"{label}: put {installed.parent} first on PATH or remove the other {binary}")
+    return found
 
 
 def _install_codex(non_interactive: bool, *, update: bool = False) -> bool:
@@ -289,6 +296,15 @@ def _install_codex(non_interactive: bool, *, update: bool = False) -> bool:
         run(["npm", "install", "-g", "--force", OPENAI_CODEX_PACKAGE])
     except (OSError, subprocess.CalledProcessError) as exc:
         warn(f"OpenAI Codex CLI: npm install failed: {exc}")
+        return False
+    try:
+        prefix = subprocess.run(
+            ["npm", "prefix", "-g"], capture_output=True, text=True, check=True, timeout=60,
+        ).stdout.strip()
+    except (OSError, subprocess.SubprocessError) as exc:
+        warn(f"OpenAI Codex CLI: npm prefix lookup failed: {exc}")
+        return False
+    if not _first_on_path("OpenAI Codex CLI", "codex", Path(prefix) / "bin" / "codex"):
         return False
     if not cmd_version_at_least("codex", STACK_VERSION_FLOORS["codex"]):
         warn("OpenAI Codex CLI: installed version is below the reviewed version")

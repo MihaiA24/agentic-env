@@ -317,10 +317,12 @@ class UpdateTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.prefix = Path(temporary.name)
         self.bin = self.prefix / "bin"
+        self.tools = self.prefix / "tools"  # npm's own directory, outside its global bin.
         self.bin.mkdir()
+        self.tools.mkdir()
         self.log = self.prefix / "calls.log"
         patchers = (
-            patch.dict(os.environ, {"PATH": str(self.bin)}),
+            patch.dict(os.environ, {"PATH": f"{self.bin}{os.pathsep}{self.tools}"}),
             patch.object(install_agents, "_install_omp_release", return_value=True),
             patch.object(install_agents, "run_remote_script", return_value=True),
         )
@@ -328,18 +330,23 @@ class UpdateTests(unittest.TestCase):
         for patcher in patchers:
             self.addCleanup(patcher.stop)
 
-    def fake(self, name: str, output: str, *, fail: str = "never") -> None:
-        """Stand-in `name`: logs its arguments, exits 1 when the first is `fail`, else
-        prints `output`. A stand-in npm answers `prefix -g` with the stand-in prefix."""
-        script = self.bin / name
-        npm_prefix = (
-            f'[ "$*" = "prefix -g" ] && echo {shlex.quote(str(self.prefix))} && exit 0\n'
-            if name == "npm" else ""
-        )
+    def fake(self, name: str, output: str, *, fail: str = "never", path: Path | None = None) -> None:
+        """Stand-in `name` at `path`, by default in the npm prefix's bin: logs its arguments,
+        exits 1 when the first is `fail`, else prints `output`. A stand-in npm sits in its own
+        directory, answers `prefix -g` with the prefix, and installs a Codex reporting `output`."""
+        script, npm, q = path or self.bin / name, "", shlex.quote
+        if name == "npm":
+            script, release = self.tools / name, self.prefix / "codex-release"
+            self.fake("codex", f"codex-cli {output}", path=release)
+            npm = (
+                f'[ "$*" = "prefix -g" ] && printf "%s\\n" {q(str(self.prefix))} && exit 0\n'
+                f'[ "$*" = {q(f"install -g --force {install_agents.OPENAI_CODEX_PACKAGE}")} ] '
+                f"&& command -p cp {q(str(release))} {q(str(self.bin / 'codex'))} && exit 0\n"
+            )
         script.write_text(
-            f'#!/bin/sh\necho "{name} $*" >> {shlex.quote(str(self.log))}\n'
-            f"[ \"$1\" = {shlex.quote(fail)} ] && exit 1\n{npm_prefix}"
-            f"echo {name}: warning >&2\nprintf '%s\\n' {shlex.quote(output)}\n"
+            f'#!/bin/sh\necho "{name} $*" >> {q(str(self.log))}\n'
+            f"[ \"$1\" = {q(fail)} ] && exit 1\n{npm}"
+            f"echo {name}: warning >&2\nprintf '%s\\n' {q(output)}\n"
         )
         script.chmod(0o755)
 
@@ -369,30 +376,40 @@ class UpdateTests(unittest.TestCase):
                 fresh_install.assert_called_once()
 
     def test_codex_reinstalls_unless_at_latest_release_and_floor(self) -> None:
+        install = f"npm install -g --force {install_agents.OPENAI_CODEX_PACKAGE}"
         for installed, latest, fail, installs, succeeds in (
             ("99.0.0", "99.0.0", "never", False, True),
             ("99.0.0", "99.1.0", "never", True, True),
-            ("99.0.0", "", "view", True, True),  # Registry lookup failed: install rather than guess.
+            ("99.0.0", "99.1.0", "view", True, True),  # Registry lookup failed: install rather than guess.
             ("99.0.0-alpha.1", "99.0.0", "never", True, True),  # A prerelease is not the release.
             ("0.1.0", "0.1.0", "never", True, False),  # A stale registry never keeps a below-floor install.
         ):
-            with self.subTest(installed=installed, latest=latest):
+            with self.subTest(installed=installed, latest=latest, fail=fail):
                 self.log.unlink(missing_ok=True)
                 self.fake("codex", f"codex-cli {installed}")
                 self.fake("npm", latest, fail=fail)
                 self.assertEqual(install_agents._install_codex(True, update=True), succeeds)
-                self.assertEqual(any(call.startswith("npm install") for call in self.calls()), installs)
-        # Another codex earlier on PATH runs instead of npm's: fail even when it meets the floor.
-        self.fake("codex", "codex-cli 99.0.0")
+                self.assertEqual(install in self.calls(), installs)
+
+    def test_codex_fails_when_another_codex_comes_first_on_path(self) -> None:
+        # npm installs, then the other codex still runs: fail even when it meets the floor.
         shadow = self.prefix / "shadow"
         shadow.mkdir()
-        shutil.copy(self.bin / "codex", shadow / "codex")
         self.fake("npm", "99.1.0")
-        with patch.dict(os.environ, {"PATH": f"{shadow}{os.pathsep}{self.bin}"}), patch.object(
-            install_agents, "warn"
-        ) as warn:
-            self.assertFalse(install_agents._install_codex(True, update=True))
-        self.assertIn(f"({shadow / 'codex'}) is not {self.bin / 'codex'}", warn.call_args_list[0].args[0])
+        for update, version in ((True, "99.0.0"), (False, "0.1.0")):
+            with self.subTest(update=update):
+                (self.bin / "codex").unlink(missing_ok=True)
+                self.fake("codex", f"codex-cli {version}", path=shadow / "codex")
+                stub = (shadow / "codex").read_bytes()
+                path = os.pathsep.join(map(str, (shadow, self.bin, self.tools)))
+                with patch.dict(os.environ, {"PATH": path}), patch.object(install_agents, "warn") as warn:
+                    self.assertFalse(install_agents._install_codex(True, update=update))
+                self.assertTrue((self.bin / "codex").exists())  # Checked after npm installed it.
+                mismatch = f"({shadow / 'codex'}) is not {self.bin / 'codex'}"
+                self.assertTrue(any(mismatch in call.args[0] for call in warn.call_args_list))
+                self.assertEqual((shadow / "codex").read_bytes(), stub)
+        (self.bin / "codex").unlink()
+        self.assertTrue(install_agents._install_codex(True))  # Without the other codex, npm's runs.
 
 
 class InstallAgentsTests(unittest.TestCase):

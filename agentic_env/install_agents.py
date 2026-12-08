@@ -220,6 +220,7 @@ def _install_omp_release() -> bool:
         return False
 
     install_dir = Path(os.environ.get("PI_INSTALL_DIR") or Path.home() / ".local" / "bin")
+    installed = install_dir / "omp"
     floor = STACK_VERSION_FLOORS["omp"]
     temporary: str | None = None
     try:
@@ -233,7 +234,7 @@ def _install_omp_release() -> bool:
         if not cmd_version_at_least(temporary, floor):
             warn("OMP / Oh My Pi: downloaded executable fails the reviewed version floor")
             return False
-        os.replace(temporary, install_dir / "omp")
+        os.replace(temporary, installed)
         temporary = None
     except Exception as exc:
         warn(f"OMP / Oh My Pi: failed to install {tag}/{asset}: {exc}")
@@ -242,23 +243,27 @@ def _install_omp_release() -> bool:
         if temporary is not None:
             with contextlib.suppress(OSError):
                 os.remove(temporary)
-    installed = install_dir / "omp"
-    info(f"OMP / Oh My Pi: installed {tag} to {installed}")
-    return _is_first_on_path("OMP / Oh My Pi", "omp", installed)
+    info(f"OMP / Oh My Pi: installed {tag} to {escape(str(installed))}")
+    return _is_first_on_path("OMP / Oh My Pi", installed)
 
 
-def _is_first_on_path(label: str, binary: str, installed: Path) -> bool:
-    """Whether the `binary` that PATH resolves is the file `installed`. A different one
-    earlier on PATH wins, whatever its version; report it rather than touch it."""
-    on_path = shutil.which(binary)
+def _is_first_on_path(label: str, installed: Path) -> bool:
+    """Whether PATH resolves the command `installed.name` to the file `installed`, directly
+    or through a symlink. Warns otherwise; another executable earlier on PATH is never touched."""
+    binary, on_path = installed.name, shutil.which(installed.name)
     try:
         same = on_path is not None and os.path.samefile(on_path, installed)
     except OSError:
         same = False
-    if not same:
-        warn(f"{label}: `{binary}` on PATH ({on_path or 'not found'}) is not {installed}")
-        warn(f"{label}: put {installed.parent} first on PATH or remove the other {binary}")
-    return same
+    if same:
+        return True
+    where = escape(str(installed.parent))
+    if on_path is None:
+        warn(f"{label}: `{binary}` is not on PATH; add {where} to PATH")
+    else:
+        warn(f"{label}: `{binary}` on PATH ({escape(on_path)}) is not {escape(str(installed))}")
+        warn(f"{label}: put {where} first on PATH or remove the other {binary}")
+    return False
 
 
 def _install_codex(non_interactive: bool, *, update: bool = False) -> bool:
@@ -300,14 +305,14 @@ def _install_codex(non_interactive: bool, *, update: bool = False) -> bool:
     try:
         prefix = subprocess.run(
             ["npm", "prefix", "-g"], capture_output=True, text=True, check=True, timeout=60,
-        ).stdout.strip()
+        ).stdout.rstrip("\n")  # Only npm's line end: a path may end in a space.
     except (OSError, subprocess.SubprocessError) as exc:
         warn(f"OpenAI Codex CLI: npm prefix lookup failed: {exc}")
         return False
     if not os.path.isabs(prefix):
-        warn(f"OpenAI Codex CLI: `npm prefix -g` printed no absolute path: {prefix!r}")
+        warn(f"OpenAI Codex CLI: `npm prefix -g` printed no absolute path: {escape(repr(prefix))}")
         return False
-    if not _is_first_on_path("OpenAI Codex CLI", "codex", Path(prefix, "bin", "codex")):
+    if not _is_first_on_path("OpenAI Codex CLI", Path(prefix, "bin", "codex")):
         return False
     if not cmd_version_at_least("codex", STACK_VERSION_FLOORS["codex"]):
         warn("OpenAI Codex CLI: installed version is below the reviewed version")
@@ -398,8 +403,8 @@ def _parse(argv: list[str]) -> argparse.Namespace:
         action="store_true",
         help=(
             "Update OMP, Codex and Claude Code, skipping ones already current: installed OMP "
-            "and Claude Code run their own `update`; Codex reinstalls unless at npm's latest "
-            "release and the reviewed version; Hermes stays pinned"
+            "and Claude Code run their own `update`; Codex reinstalls unless at or above both "
+            "npm's latest release and the reviewed version; Hermes stays pinned"
         ),
     )
     parser.add_argument("--yes", action="store_true", help="Assume defaults in prompts")

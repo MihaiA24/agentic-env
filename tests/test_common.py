@@ -25,6 +25,10 @@ class VersionFloorTests(unittest.TestCase):
         # Components compare numerically, not lexicographically.
         self.assertFalse(version_at_least("omp/18.9.0", "18.10.0"))
 
+    def test_prerelease_sorts_below_its_release(self) -> None:
+        self.assertFalse(version_at_least("codex-cli 0.174.0-alpha.1", "0.174.0"))
+        self.assertTrue(version_at_least("codex-cli 0.175.0-alpha.1", "0.174.0"))
+
     def test_unparseable_output_fails_closed(self) -> None:
         self.assertFalse(version_at_least("command not found", "1.0.0"))
         self.assertFalse(version_at_least("", "1.0.0"))

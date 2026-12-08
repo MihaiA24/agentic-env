@@ -14,6 +14,8 @@ import tempfile
 import urllib.request
 from pathlib import Path
 
+from rich.markup import escape
+
 from .common import (
     Option,
     ask,
@@ -114,27 +116,29 @@ def _self_update(label: str, binary: str) -> bool:
     """Run the agent's own `update`, which skips an install already at the latest release."""
     info(f"Updating {label} with `{binary} update`...")
     try:
-        run([binary, "update"])
+        output = run([binary, "update"])
     except (OSError, subprocess.CalledProcessError) as exc:
         warn(f"{label}: `{binary} update` failed: {exc}")
         return False
+    # The updater's last line says what it did: "Already up to date", or why it could not update.
+    verdict = escape(output.strip().rpartition("\n")[2].strip()) or "finished"
     if not cmd_version_at_least(binary, STACK_VERSION_FLOORS[binary]):
-        warn(f"{label}: installed version is below the reviewed version")
+        warn(f"{label}: below the reviewed version after `{binary} update`: {verdict}")
         return False
-    ok(f"{label}: `{binary} update` finished")
+    ok(f"{label}: `{binary} update`: {verdict}")
     return True
 
 
-def _install_omp(non_interactive: bool, *, force: bool = False) -> bool:
-    if force and cmd_exists("omp"):
+def _install_omp(non_interactive: bool, *, update: bool = False) -> bool:
+    if update and cmd_exists("omp"):
         return _self_update("OMP / Oh My Pi", "omp")
-    if not force and cmd_version_at_least("omp", STACK_VERSION_FLOORS["omp"]):
+    if not update and cmd_version_at_least("omp", STACK_VERSION_FLOORS["omp"]):
         if not ask(
             "Reinstall OMP / Oh My Pi", default=False, non_interactive=non_interactive
         ):
             skip("OMP / Oh My Pi: at or above the reviewed version")
             return True
-    elif not force and cmd_exists("omp"):
+    elif not update and cmd_exists("omp"):
         warn("OMP / Oh My Pi: below the reviewed version; installing the latest release")
 
     info("Installing OMP / Oh My Pi...")
@@ -250,30 +254,34 @@ def _install_omp_release() -> bool:
     return True
 
 
-def _install_codex(non_interactive: bool, *, force: bool = False) -> bool:
+def _install_codex(non_interactive: bool, *, update: bool = False) -> bool:
     if not cmd_exists("npm"):
         warn("npm is required to install OpenAI Codex CLI")
         return False
 
-    if force:
+    if update and cmd_exists("codex"):
         try:
             latest = subprocess.run(
                 ["npm", "view", OPENAI_CODEX_PACKAGE, "version"],
                 capture_output=True, text=True, check=True, timeout=60,
             ).stdout.strip()
-        except (OSError, subprocess.SubprocessError):
-            latest = ""  # Unknown latest release: fall through to the install.
-        if cmd_version_at_least("codex", latest):
-            skip(f"OpenAI Codex CLI: already the latest release ({latest})")
+        except (OSError, subprocess.SubprocessError) as exc:
+            warn(f"OpenAI Codex CLI: latest-release lookup failed, reinstalling: {exc}")
+            latest = ""
+        # The floor too: a stale registry mirror must not keep a below-floor install.
+        if cmd_version_at_least("codex", latest) and cmd_version_at_least(
+            "codex", STACK_VERSION_FLOORS["codex"]
+        ):
+            skip(f"OpenAI Codex CLI: at or above the latest release ({latest})")
             return True
 
-    if not force and cmd_version_at_least("codex", STACK_VERSION_FLOORS["codex"]):
+    if not update and cmd_version_at_least("codex", STACK_VERSION_FLOORS["codex"]):
         if not ask(
             "Reinstall OpenAI Codex CLI", default=False, non_interactive=non_interactive
         ):
             skip("OpenAI Codex CLI: at or above the reviewed version")
             return True
-    elif not force and cmd_exists("codex"):
+    elif not update and cmd_exists("codex"):
         warn("OpenAI Codex CLI: below the reviewed version; installing the latest release")
 
     info("Installing OpenAI Codex CLI...")
@@ -289,16 +297,16 @@ def _install_codex(non_interactive: bool, *, force: bool = False) -> bool:
     return True
 
 
-def _install_claude(non_interactive: bool, *, force: bool = False) -> bool:
-    if force and cmd_exists("claude"):
+def _install_claude(non_interactive: bool, *, update: bool = False) -> bool:
+    if update and cmd_exists("claude"):
         return _self_update("Claude Code", "claude")
-    if not force and cmd_version_at_least("claude", STACK_VERSION_FLOORS["claude"]):
+    if not update and cmd_version_at_least("claude", STACK_VERSION_FLOORS["claude"]):
         if not ask(
             "Reinstall Claude Code", default=False, non_interactive=non_interactive
         ):
             skip("Claude Code: at or above the reviewed version")
             return True
-    elif not force and cmd_exists("claude"):
+    elif not update and cmd_exists("claude"):
         warn("Claude Code: below the reviewed version; installing the latest release")
 
     info("Installing Claude Code...")
@@ -370,8 +378,9 @@ def _parse(argv: list[str]) -> argparse.Namespace:
         "--update",
         action="store_true",
         help=(
-            "Bring OMP, Codex and Claude Code to their latest releases, skipping ones "
-            "already there: installed OMP and Claude Code run their own `update`; Hermes stays pinned"
+            "Update OMP, Codex and Claude Code, skipping ones already current: installed OMP "
+            "and Claude Code run their own `update`; Codex reinstalls unless at npm's latest "
+            "release and the reviewed version; Hermes stays pinned"
         ),
     )
     parser.add_argument("--yes", action="store_true", help="Assume defaults in prompts")
@@ -400,9 +409,9 @@ def main(argv: list[str] | None = None) -> int:
 
     installers = [
         (Option("hermes", "Hermes Agent", True), _install_hermes),
-        (Option("omp", "OMP / Oh My Pi", True), lambda yes: _install_omp(yes, force=args.update)),
-        (Option("codex", "OpenAI Codex CLI", True), lambda yes: _install_codex(yes, force=args.update)),
-        (Option("claude", "Claude Code", True), lambda yes: _install_claude(yes, force=args.update)),
+        (Option("omp", "OMP / Oh My Pi", True), lambda yes: _install_omp(yes, update=args.update)),
+        (Option("codex", "OpenAI Codex CLI", True), lambda yes: _install_codex(yes, update=args.update)),
+        (Option("claude", "Claude Code", True), lambda yes: _install_claude(yes, update=args.update)),
         (Option("t3code", "T3 Code desktop (macOS/Homebrew)"), lambda _: _install_desktop_client("t3code")),
         (Option("pycharm", "PyCharm desktop (macOS/Homebrew)"), lambda _: _install_desktop_client("pycharm")),
     ]

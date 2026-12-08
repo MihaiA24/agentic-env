@@ -3,6 +3,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import os
+import shlex
 import sys
 import tempfile
 import threading
@@ -171,7 +172,9 @@ class InstallOmpReleaseTests(unittest.TestCase):
         self, warn, ok, info
     ) -> None:
         binary = self.publish()
-        self.assertTrue(install_agents._install_omp_release())
+        # No omp on PATH: --update takes the fresh install.
+        with patch.dict(os.environ, {"PATH": str(self.bin)}):
+            self.assertTrue(install_agents._install_omp(True, update=True))
 
         installed = self.bin / "omp"
         self.assertEqual(installed.read_bytes(), binary)
@@ -326,7 +329,9 @@ class UpdateTests(unittest.TestCase):
         """Stand-in `name`: logs its arguments, exits 1 when the first is `fail`, else prints `output`."""
         script = self.bin / name
         script.write_text(
-            f'#!/bin/sh\necho "{name} $*" >> "{self.log}"\n[ "$1" = {fail} ] && exit 1\necho "{output}"\n'
+            f'#!/bin/sh\necho "{name} $*" >> {shlex.quote(str(self.log))}\n'
+            f"[ \"$1\" = {shlex.quote(fail)} ] && exit 1\necho {name}: warning >&2\n"
+            f"printf '%s\\n' {shlex.quote(output)}\n"
         )
         script.chmod(0o755)
 
@@ -342,27 +347,32 @@ class UpdateTests(unittest.TestCase):
                 self.fake(name, f"{name} 99.0.0")
                 self.assertTrue(install(True))
                 self.assertNotIn(f"{name} update", self.calls())
-                self.assertTrue(install(True, force=True))
+                with patch.object(install_agents, "ok") as ok:
+                    self.assertTrue(install(True, update=True))
+                # The updater's last line, not its earlier stderr, is the verdict shown.
+                self.assertTrue(ok.call_args.args[0].endswith(f"{name} 99.0.0"))
                 self.assertIn(f"{name} update", self.calls())
                 self.fake(name, f"{name} 99.0.0", fail="update")
-                self.assertFalse(install(True, force=True))
+                self.assertFalse(install(True, update=True))
                 fresh_install.assert_not_called()
                 # Not installed: --update falls back to the fresh install.
                 (self.bin / name).unlink()
-                install(True, force=True)
+                install(True, update=True)
                 fresh_install.assert_called_once()
 
-    def test_codex_reinstalls_only_when_npm_has_a_newer_release(self) -> None:
-        self.fake("codex", "codex-cli 99.0.0")
-        for latest, fail, installs in (
-            ("99.0.0", "never", False),
-            ("99.1.0", "never", True),
-            ("", "view", True),  # Registry lookup failed: install rather than guess.
+    def test_codex_reinstalls_unless_at_latest_release_and_floor(self) -> None:
+        for installed, latest, fail, installs, succeeds in (
+            ("99.0.0", "99.0.0", "never", False, True),
+            ("99.0.0", "99.1.0", "never", True, True),
+            ("99.0.0", "", "view", True, True),  # Registry lookup failed: install rather than guess.
+            ("99.0.0-alpha.1", "99.0.0", "never", True, True),  # A prerelease is not the release.
+            ("0.1.0", "0.1.0", "never", True, False),  # A stale registry never keeps a below-floor install.
         ):
-            with self.subTest(latest=latest, fail=fail):
+            with self.subTest(installed=installed, latest=latest):
                 self.log.unlink(missing_ok=True)
+                self.fake("codex", f"codex-cli {installed}")
                 self.fake("npm", latest, fail=fail)
-                self.assertTrue(install_agents._install_codex(True, force=True))
+                self.assertEqual(install_agents._install_codex(True, update=True), succeeds)
                 self.assertEqual(any(call.startswith("npm install") for call in self.calls()), installs)
 
 

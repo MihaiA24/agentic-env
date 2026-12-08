@@ -15,8 +15,7 @@ from typing import Final, Literal
 
 from . import configure_agent_mcps, install_agents, install_skills_mcps, stack_doctor
 from .common import interactive, ok, set_verbose, skip, split_csv, warn
-from .stack_metadata import CONFIGURE_AGENT_CHOICES, SKILL_AGENTS, SKILL_AGENT_LOOKUP
-
+from .stack_metadata import CONFIGURE_AGENT_CHOICES, SKILL_AGENT_LOOKUP, SKILL_AGENTS
 
 _DEFAULT_SKILL_PROFILE = "default"
 _DEFAULT_CONFIG_SERVERS: Final[tuple[str, ...]] = tuple(configure_agent_mcps.MCP_SERVERS.keys())
@@ -248,7 +247,7 @@ def _run_phase(phase: BootstrapPhase) -> BootstrapPhaseResult:
     try:
         exit_code = phase.main(phase.argv)
         error = None if exit_code == 0 else "phase returned non-zero"
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 — Record a failed phase and still run the later ones.
         error = f"bootstrap phase raised {type(exc).__name__}: {exc}"
     return BootstrapPhaseResult(
         name=phase.name,

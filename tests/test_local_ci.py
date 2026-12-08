@@ -3,13 +3,14 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
-import shlex
-import tempfile
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
 
 SCRIPT = Path(__file__).resolve().parents[1] / "local-ci.sh"
 
@@ -46,6 +47,7 @@ class LocalCiAttestationTests(unittest.TestCase):
                     ["/bin/sh", str(repo / SCRIPT.name), "--verify", ref],
                     capture_output=True,
                     text=True,
+                    check=False,
                     timeout=10,
                 )
 
@@ -97,8 +99,10 @@ elif name == "uv":
     cache = Path(os.environ["UV_CACHE_DIR"])
     cache.mkdir(parents=True, exist_ok=True)
     (cache / "download").write_text("cached dependency")
-    record("unit", cache=str(cache), python_cache=os.environ["UV_PYTHON_CACHE_DIR"],
+    record(args[2], cache=str(cache), python_cache=os.environ["UV_PYTHON_CACHE_DIR"],
            environment=os.environ["UV_PROJECT_ENVIRONMENT"], cwd=os.getcwd())
+    if args[2] == os.environ.get("FAKE_GATE_FAIL_CHECK"):
+        sys.exit(7)
 elif name == "bun":
     record("hooks")
 elif name == "native-acceptance":
@@ -202,6 +206,7 @@ class LocalCiGateTests(unittest.TestCase):
         for directory in ("containers", "created", "images", "removed"):
             (self.state / directory).mkdir(parents=True)
         shutil.copyfile(SCRIPT, self.repo / SCRIPT.name)
+        shutil.copyfile(SCRIPT.with_name("check.sh"), self.repo / "check.sh")
         shutil.copyfile(SCRIPT.with_name("docker-compose.yml"), self.repo / "docker-compose.yml")
         (self.repo / "clean-acceptance.sh").write_text(
             f'exec {shlex.quote(str(self.bin / "native-acceptance"))} "$@"\n',
@@ -248,7 +253,7 @@ class LocalCiGateTests(unittest.TestCase):
                 timeout=10,
             )
 
-    def events(self) -> list[dict]:
+    def events(self) -> list[dict[str, Any]]:
         return [json.loads(line) for line in (self.state / "events.jsonl").read_text().splitlines()]
 
     def test_concurrent_gates_own_resources_and_share_only_target_downloads(self) -> None:
@@ -271,7 +276,7 @@ class LocalCiGateTests(unittest.TestCase):
                 text=True,
             )
             commands.append(process)
-            self.addCleanup(lambda child=process: child.kill() if child.poll() is None else None)
+            self.addCleanup(process.kill)
         for process in commands:
             stdout, stderr = process.communicate(timeout=25)
             self.assertEqual(process.returncode, 0, stdout + stderr)
@@ -306,7 +311,7 @@ class LocalCiGateTests(unittest.TestCase):
             self.assertEqual(
                 [event["mode"] for event in native if event["owner"] == owner], ["fresh", "update", "checks"]
             )
-        units = [event for event in events if event["kind"] == "unit"]
+        units = [event for event in events if event["kind"] == "pytest"]
         self.assertEqual({event["cache"] for event in units}, {str(cache / "host-Darwin-arm64/uv")})
         self.assertEqual(
             {event["python_cache"] for event in units}, {str(cache / "host-Darwin-arm64/python-downloads")}
@@ -315,10 +320,34 @@ class LocalCiGateTests(unittest.TestCase):
         for event in units:
             self.assertFalse(Path(event["cwd"]).exists())
             self.assertFalse(Path(event["environment"]).exists())
+        for owner in ("first", "second"):
+            checks = [
+                event
+                for event in events
+                if event["owner"] == owner and event["kind"] in {"ruff", "mypy", "vulture", "pytest"}
+            ]
+            self.assertEqual([event["kind"] for event in checks], ["ruff", "ruff", "mypy", "vulture", "pytest"])
+            for key in ("cache", "python_cache", "environment", "cwd"):
+                self.assertEqual({event[key] for event in checks}, {checks[-1][key]})
         self.assertEqual(list((self.state / "containers").iterdir()), [])
         self.assertEqual(list((self.state / "images").iterdir()), [])
-        self.assertTrue((self.repo / "local-ci.attestation").is_file())
+        self.assertIn(
+            "passed static pytest bun-hooks debian arch macos", (self.repo / "local-ci.attestation").read_text()
+        )
         self.assertTrue((cache / "host-Darwin-arm64/uv/download").is_file())
+
+    def test_static_failure_stops_before_tests_and_attestation(self) -> None:
+        result = subprocess.run(
+            ["/bin/sh", str(self.repo / SCRIPT.name)],
+            env={**self.environment, "FAKE_GATE_FAIL_CHECK": "mypy"},
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=10,
+        )
+        self.assertEqual(result.returncode, 7, result.stdout + result.stderr)
+        self.assertEqual([event["kind"] for event in self.events()], ["ruff", "ruff", "mypy"])
+        self.assertFalse((self.repo / "local-ci.attestation").exists())
 
     def test_failed_leg_keeps_failure_and_default_external_cache(self) -> None:
         result = subprocess.run(
@@ -326,6 +355,7 @@ class LocalCiGateTests(unittest.TestCase):
             env={**self.environment, "FAKE_GATE_FAIL_SERVICE": "fresh-install-arch"},
             capture_output=True,
             text=True,
+            check=False,
             timeout=25,
         )
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
@@ -368,6 +398,7 @@ class LocalCiGateTests(unittest.TestCase):
                     env={**self.environment, "AGENTIC_CI_CACHE_ROOT": cache},
                     capture_output=True,
                     text=True,
+                    check=False,
                     timeout=10,
                 )
                 self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)

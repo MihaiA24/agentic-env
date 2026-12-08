@@ -10,9 +10,10 @@ import shutil
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 
-import yaml
+import yaml  # type: ignore[import-untyped]  # PyYAML has no inline types.
 
 from .common import (
     Option,
@@ -166,7 +167,7 @@ def _check_existing_mcp_entries(
     if entries is None:
         return None
     if not isinstance(entries, dict):
-        raise ValueError(f"`{key}` block must be an object; fix this file manually")
+        raise ValueError(f"`{key}` block must be an object; fix this file manually")  # noqa: TRY004
     for server in servers:
         if server.name in entries:
             drift = mcp_entry_drift(entries[server.name], server)
@@ -271,14 +272,15 @@ def _merge_omp_mcp(
         data["mcpServers"] = mcp_servers
         changed = True
 
-    if gate and disabled is None:
-        disabled = []
-        data["disabledServers"] = disabled
-    for name in gate:
-        if name not in disabled:
-            disabled.append(name)
-            ok(f"{path}: {name} MCP gated off (disabledServers)")
-            changed = True
+    if gate:
+        if disabled is None:
+            disabled = []
+            data["disabledServers"] = disabled
+        for name in gate:
+            if name not in disabled:
+                disabled.append(name)
+                ok(f"{path}: {name} MCP gated off (disabledServers)")
+                changed = True
 
     for name in remove:
         if name in mcp_servers:
@@ -495,7 +497,7 @@ def configure_omp(servers: list[McpServer], *, dry_run: bool) -> bool:
             _converge_config(
                 path,
                 load=load_json_object,
-                merge=lambda data: _merge_omp_mcp(path, data, remove=excluded, gate=gated),
+                merge=partial(_merge_omp_mcp, path, remove=excluded, gate=gated),
                 validate=lambda data: isinstance(data.get("mcpServers"), dict),
                 render=lambda data: json.dumps(data, indent=2) + "\n",
                 dry_run=dry_run,
@@ -528,11 +530,12 @@ def _omp_agent_config_text(hooks_dir: Path) -> str:
     sections: dict[str, dict[str, object]] = {}
     for block, key, value in OMP_AGENT_CONFIG_CONTRACT:
         sections.setdefault(block, {})[key] = value
-    return yaml.safe_dump(
+    rendered: str = yaml.safe_dump(
         {**sections, "extensions": [str(hooks_dir / name) for name in OMP_HOOK_FILES]},
         sort_keys=False,
         allow_unicode=True,
     )
+    return rendered
 
 
 def omp_extension_paths(data: dict[str, object]) -> list[str]:

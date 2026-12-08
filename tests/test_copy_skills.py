@@ -95,11 +95,11 @@ class CopySkillTests(unittest.TestCase):
                 raise OSError("rename denied")
             return real_rename(path, target)
 
-        failures = {
-            "copy": patch("shutil.copytree", side_effect=OSError("disk full")),
-            "publish": patch.object(Path, "rename", fail_publish),
-        }
-        for failure, patcher in failures.items():
+        failures = (
+            ("copy", patch("shutil.copytree", side_effect=OSError("disk full"))),
+            ("publish", patch.object(Path, "rename", fail_publish)),
+        )
+        for failure, patcher in failures:
             with self.subTest(failure=failure), tempfile.TemporaryDirectory() as temporary:
                 source = Path(temporary) / "source/demo"
                 source.mkdir(parents=True)

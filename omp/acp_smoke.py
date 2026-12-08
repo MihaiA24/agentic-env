@@ -8,6 +8,7 @@ import secrets
 import shutil
 import tempfile
 from pathlib import Path
+from typing import Any, cast
 
 
 async def smoke(command: str, live: bool) -> None:
@@ -27,15 +28,17 @@ async def smoke(command: str, live: bool) -> None:
                 stdout=asyncio.subprocess.PIPE,
                 stderr=stderr,
             )
+            stdin, stdout = process.stdin, process.stdout
+            assert stdin is not None and stdout is not None
             sequence = 0
             chunks: list[str] = []
             tool_calls: set[str] = set()
 
-            async def request(method: str, params: dict) -> dict:
+            async def request(method: str, params: dict[str, object]) -> dict[str, Any]:
                 nonlocal sequence
                 sequence += 1
                 request_id = sequence
-                process.stdin.write(
+                stdin.write(
                     (
                         json.dumps(
                             {
@@ -48,13 +51,13 @@ async def smoke(command: str, live: bool) -> None:
                         + "\n"
                     ).encode()
                 )
-                await process.stdin.drain()
-                while line := await process.stdout.readline():
+                await stdin.drain()
+                while line := await stdout.readline():
                     message = json.loads(line)
                     if message.get("id") == request_id and "method" not in message:
                         if "error" in message:
                             raise RuntimeError(f"{method}: {message['error']}")
-                        return message["result"]
+                        return cast("dict[str, Any]", message["result"])
                     if "id" in message:
                         # Never silently grant a permission or execute a client-side tool.
                         raise RuntimeError(f"Client interaction required: {message.get('method')}")

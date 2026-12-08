@@ -6,12 +6,13 @@ import subprocess
 import sys
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
-from unittest.mock import patch
+from typing import Any
+from unittest.mock import MagicMock, patch
 
 from agentic_env import bootstrap, common
 
 
-def _run_json(argv: list[str]) -> tuple[int, dict, str]:
+def _run_json(argv: list[str]) -> tuple[int, dict[str, Any], str]:
     stdout, stderr = io.StringIO(), io.StringIO()
     with redirect_stdout(stdout), redirect_stderr(stderr):
         code = bootstrap.main([*argv, "--summary-format", "json"])
@@ -26,10 +27,10 @@ class BootstrapTests(unittest.TestCase):
     @patch("agentic_env.bootstrap.configure_agent_mcps.main")
     def test_default_bootstrap_runs_all_phases_in_order(
         self,
-        configure_main,
-        doctor_main,
-        skills_main,
-        agents_main,
+        configure_main: MagicMock,
+        doctor_main: MagicMock,
+        skills_main: MagicMock,
+        agents_main: MagicMock,
     ) -> None:
         agents_main.return_value = 0
         skills_main.return_value = 0
@@ -87,7 +88,7 @@ class BootstrapTests(unittest.TestCase):
         self.assertIn("--yes", plan[2].argv)
 
     @patch("agentic_env.bootstrap.interactive", return_value=False)
-    def test_interactive_bootstrap_requires_a_terminal(self, _mock_interactive) -> None:
+    def test_interactive_bootstrap_requires_a_terminal(self, _mock_interactive: MagicMock) -> None:
         self.assertEqual(bootstrap.main(["--interactive"]), 1)
 
     @patch("agentic_env.bootstrap.install_agents.main")
@@ -96,10 +97,10 @@ class BootstrapTests(unittest.TestCase):
     @patch("agentic_env.bootstrap.configure_agent_mcps.main")
     def test_dry_run_does_not_execute_phases(
         self,
-        configure_main,
-        doctor_main,
-        skills_main,
-        agents_main,
+        configure_main: MagicMock,
+        doctor_main: MagicMock,
+        skills_main: MagicMock,
+        agents_main: MagicMock,
     ) -> None:
         result = bootstrap.main(["--dry-run"])
 
@@ -114,10 +115,10 @@ class BootstrapTests(unittest.TestCase):
     @patch("agentic_env.bootstrap.configure_agent_mcps.main")
     def test_rejects_invalid_bootstrap_selection(
         self,
-        configure_main,
-        doctor_main,
-        skills_main,
-        agents_main,
+        configure_main: MagicMock,
+        doctor_main: MagicMock,
+        skills_main: MagicMock,
+        agents_main: MagicMock,
     ) -> None:
         for argv in (
             ["--skill-agent", "bad-agent"],
@@ -136,10 +137,10 @@ class BootstrapTests(unittest.TestCase):
     @patch("agentic_env.bootstrap.configure_agent_mcps.main")
     def test_skip_install_agents_omits_phase(
         self,
-        configure_main,
-        doctor_main,
-        skills_main,
-        agents_main,
+        configure_main: MagicMock,
+        doctor_main: MagicMock,
+        skills_main: MagicMock,
+        agents_main: MagicMock,
     ) -> None:
         agents_main.return_value = 0
         skills_main.return_value = 0
@@ -158,10 +159,10 @@ class BootstrapTests(unittest.TestCase):
     @patch("agentic_env.bootstrap.configure_agent_mcps.main")
     def test_skip_install_skills_and_configure_omit_those_phases(
         self,
-        configure_main,
-        doctor_main,
-        skills_main,
-        agents_main,
+        configure_main: MagicMock,
+        doctor_main: MagicMock,
+        skills_main: MagicMock,
+        agents_main: MagicMock,
     ) -> None:
         agents_main.return_value = 0
 
@@ -197,10 +198,10 @@ class BootstrapTests(unittest.TestCase):
     @patch("agentic_env.bootstrap.configure_agent_mcps.main")
     def test_json_dry_run_plans_phases_and_explains_skips(
         self,
-        configure_main,
-        doctor_main,
-        skills_main,
-        agents_main,
+        configure_main: MagicMock,
+        doctor_main: MagicMock,
+        skills_main: MagicMock,
+        agents_main: MagicMock,
     ) -> None:
         code, summary, stderr = _run_json(["--dry-run", "--skip-doctor"])
 
@@ -225,7 +226,7 @@ class BootstrapTests(unittest.TestCase):
     @patch("agentic_env.bootstrap.install_skills_mcps.main", return_value=0)
     @patch("agentic_env.bootstrap.stack_doctor.main", return_value=0)
     @patch("agentic_env.bootstrap.configure_agent_mcps.main", return_value=0)
-    def test_json_success_reports_every_phase_executed(self, *_phase_mains) -> None:
+    def test_json_success_reports_every_phase_executed(self, *_phase_mains: MagicMock) -> None:
         code, summary, _stderr = _run_json([])
 
         self.assertEqual(code, 0)
@@ -243,10 +244,10 @@ class BootstrapTests(unittest.TestCase):
     @patch("agentic_env.bootstrap.configure_agent_mcps.main")
     def test_json_reports_failures_and_skips_and_keeps_running_later_phases(
         self,
-        configure_main,
-        doctor_main,
-        _skills_main,
-        _agents_main,
+        configure_main: MagicMock,
+        doctor_main: MagicMock,
+        _skills_main: MagicMock,
+        _agents_main: MagicMock,
     ) -> None:
         def noisy_doctor(_argv: list[str]) -> int:
             print("doctor progress")
@@ -292,7 +293,7 @@ raise SystemExit(bootstrap.main([
     '--verbose', '--summary-format', 'json',
 ]))
 """
-        result = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, timeout=30)
+        result = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, timeout=30, check=False)
         self.assertEqual(result.returncode, 1)
         self.assertEqual(json.loads(result.stdout)["status"], "failed")
         self.assertIn("child progress", result.stderr)

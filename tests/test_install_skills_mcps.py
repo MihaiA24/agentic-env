@@ -14,11 +14,13 @@ import sys
 import tempfile
 import termios
 import unittest
+from collections.abc import Callable
 from functools import partial
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from agentic_env import install_skills_mcps, skill_drift, skill_lock
+from agentic_env.stack_metadata import SKILLS_CLI_PACKAGE, STACK_VERSION_FLOORS
 
 
 class InstallSkillsMcpsTests(unittest.TestCase):
@@ -121,7 +123,7 @@ class InstallSkillsMcpsTests(unittest.TestCase):
             self.assertEqual(missing, [], f"{pack.name}: roster skills missing from {source}")
 
     def test_npx_skills_floor_is_checked_before_installing(self) -> None:
-        floor = install_skills_mcps.STACK_VERSION_FLOORS["skills"]
+        floor = STACK_VERSION_FLOORS["skills"]
         for version, status, expected in (
             ("0.0.0", 0, False),
             ("unknown", 0, False),
@@ -162,10 +164,10 @@ class InstallSkillsMcpsTests(unittest.TestCase):
     @patch("agentic_env.install_skills_mcps._install_agentmemory")
     def test_main_with_unknown_skill_pack_selection_aborts_without_installs(
         self,
-        mock_install_agentmemory,
-        mock_install_codebase_memory,
-        mock_install_skills,
-        _mock_validate_remote_contract,
+        mock_install_agentmemory: MagicMock,
+        mock_install_codebase_memory: MagicMock,
+        mock_install_skills: MagicMock,
+        _mock_validate_remote_contract: MagicMock,
     ) -> None:
         result = install_skills_mcps.main(["--skill-pack", "does-not-exist", "--yes"])
 
@@ -180,10 +182,10 @@ class InstallSkillsMcpsTests(unittest.TestCase):
     @patch("agentic_env.install_skills_mcps._install_agentmemory")
     def test_build_plan_skips_invalid_skill_agents(
         self,
-        mock_install_agentmemory,
-        mock_install_codebase_memory,
-        mock_install_skills,
-        _mock_validate_remote_contract,
+        mock_install_agentmemory: MagicMock,
+        mock_install_codebase_memory: MagicMock,
+        mock_install_skills: MagicMock,
+        _mock_validate_remote_contract: MagicMock,
     ) -> None:
         result = install_skills_mcps.main(["--skill-agent", "nope", "--yes"])
 
@@ -193,7 +195,7 @@ class InstallSkillsMcpsTests(unittest.TestCase):
         mock_install_agentmemory.assert_not_called()
 
     def test_upstream_is_explicit_or_derived_from_a_pinned_remote_source(self) -> None:
-        def load(*packs: dict) -> install_skills_mcps.SkillManifest | None:
+        def load(*packs: dict[str, object]) -> install_skills_mcps.SkillManifest | None:
             with tempfile.TemporaryDirectory() as temp_dir:
                 path = Path(temp_dir) / "skill-packs.json"
                 path.write_text(json.dumps({"packs": list(packs)}), encoding="utf-8")
@@ -249,10 +251,10 @@ class InstallSkillsMcpsTests(unittest.TestCase):
     @patch("agentic_env.install_skills_mcps._install_agentmemory", return_value=True)
     def test_explicit_selection_matching_no_skills_fails_without_installing(
         self,
-        _mock_install_agentmemory,
-        _mock_install_codebase_memory,
-        mock_install_skills,
-        _mock_validate_remote_contract,
+        _mock_install_agentmemory: MagicMock,
+        _mock_install_codebase_memory: MagicMock,
+        mock_install_skills: MagicMock,
+        _mock_validate_remote_contract: MagicMock,
     ) -> None:
         for argv in (
             ["--skill-pack", "caveman", "--skill", "tdd"],
@@ -274,7 +276,11 @@ class InstallSkillsMcpsTests(unittest.TestCase):
     @patch("agentic_env.install_skills_mcps._install_codebase_memory", return_value=True)
     @patch("agentic_env.install_skills_mcps._install_agentmemory", return_value=True)
     def test_partially_unknown_skill_names_abort_before_any_install(
-        self, mock_agentmemory, mock_codebase, mock_install_skills, _contract
+        self,
+        mock_agentmemory: MagicMock,
+        mock_codebase: MagicMock,
+        mock_install_skills: MagicMock,
+        _contract: MagicMock,
     ) -> None:
         with tempfile.TemporaryDirectory() as temp:
             for target in (["--all-mcps"], ["--skills-dir", temp]):
@@ -306,9 +312,9 @@ class InstallSkillsMcpsTests(unittest.TestCase):
     @patch("agentic_env.install_skills_mcps._install_codebase_memory", return_value=True)
     @patch("agentic_env.install_skills_mcps._install_agentmemory", return_value=True)
     def test_failing_skills_cli_fails_the_run_but_mcps_still_install(
-        self, mock_agentmemory, mock_codebase, _contract
+        self, mock_agentmemory: MagicMock, mock_codebase: MagicMock, _contract: MagicMock
     ) -> None:
-        floor = install_skills_mcps.STACK_VERSION_FLOORS["skills"]
+        floor = STACK_VERSION_FLOORS["skills"]
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             skills = root / "bin" / "skills"
@@ -353,7 +359,7 @@ class InstallSkillsMcpsTests(unittest.TestCase):
         )
 
     @patch("agentic_env.install_skills_mcps.choose", return_value=["caveman/", "caveman/caveman"])
-    def test_picker_pack_row_overrides_individual_rows(self, _choose) -> None:
+    def test_picker_pack_row_overrides_individual_rows(self, _choose: MagicMock) -> None:
         manifest = install_skills_mcps.load_skill_manifest(install_skills_mcps.SKILL_PACK_CONFIG_PATH)
         assert manifest is not None
         self.assertEqual(
@@ -436,12 +442,12 @@ class InstallSkillsMcpsTests(unittest.TestCase):
     @patch("agentic_env.install_skills_mcps.choose")
     def test_without_a_terminal_and_without_flags_nothing_is_installed(
         self,
-        mock_choose,
-        _mock_interactive,
-        mock_install_agentmemory,
-        mock_install_codebase_memory,
-        mock_install_skills,
-        _mock_validate_remote_contract,
+        mock_choose: MagicMock,
+        _mock_interactive: MagicMock,
+        mock_install_agentmemory: MagicMock,
+        mock_install_codebase_memory: MagicMock,
+        mock_install_skills: MagicMock,
+        _mock_validate_remote_contract: MagicMock,
     ) -> None:
         """A piped run without `--yes` used to take every pre-checked row and
         install the whole default profile."""
@@ -458,10 +464,10 @@ class InstallSkillsMcpsTests(unittest.TestCase):
     @patch("agentic_env.install_skills_mcps._install_agentmemory", return_value=True)
     def test_mcp_flag_installs_one_server(
         self,
-        mock_install_agentmemory,
-        mock_install_codebase_memory,
-        _mock_install_skills,
-        _mock_validate_remote_contract,
+        mock_install_agentmemory: MagicMock,
+        mock_install_codebase_memory: MagicMock,
+        _mock_install_skills: MagicMock,
+        _mock_validate_remote_contract: MagicMock,
     ) -> None:
         self.assertEqual(install_skills_mcps.main(["--mcp", "agentmemory", "--yes"]), 0)
         mock_install_agentmemory.assert_called_once()
@@ -470,7 +476,7 @@ class InstallSkillsMcpsTests(unittest.TestCase):
         self.assertEqual(install_skills_mcps.main(["--mcp", "nope", "--yes"]), 1)
 
     @patch("agentic_env.install_skills_mcps._validate_remote_contract", return_value=True)
-    def test_agent_rules_flag_writes_the_managed_file_and_keeps_a_backup(self, _validate) -> None:
+    def test_agent_rules_flag_writes_the_managed_file_and_keeps_a_backup(self, _validate: MagicMock) -> None:
         source = install_skills_mcps.AGENT_RULES_SOURCE.read_text(encoding="utf-8")
         with tempfile.TemporaryDirectory() as temp:
             target = Path(temp) / ".agents" / "AGENTS.md"
@@ -567,7 +573,7 @@ class InstallSkillsMcpsTests(unittest.TestCase):
                 (tree / upstream.path / skill / "SKILL.md").write_text(skill, encoding="utf-8")
             fetched = []
 
-            def fetch(repo, ref, *, offline):
+            def fetch(repo: str, ref: str, *, offline: bool) -> Path:
                 fetched.append((repo, ref, offline))
                 return tree
 
@@ -602,7 +608,13 @@ class InstallSkillsMcpsTests(unittest.TestCase):
         assert manifest is not None
         replay = install_skills_mcps._replay_command
 
-        def assert_replays(manifest, selection, destination, codebase, agentmemory):
+        def assert_replays(
+            manifest: install_skills_mcps.SkillManifest,
+            selection: dict[str, list[str]],
+            destination: install_skills_mcps.SkillDestination,
+            codebase: bool,
+            agentmemory: bool,
+        ) -> None:
             command = replay(manifest, selection, destination, codebase, agentmemory)
             assert command is not None
             args = install_skills_mcps._parse(shlex.split(command)[1:])
@@ -736,12 +748,14 @@ class ConvergeTests(unittest.TestCase):
             config_path=self.root / "site-packages" / "agentic_env" / "skill-packs.json",
         )
 
-    def write_lock(self, skills: dict[str, dict]) -> None:
+    def write_lock(self, skills: dict[str, dict[str, str]]) -> None:
         path = skill_lock.lock_path()
         path.parent.mkdir(parents=True)
         path.write_text(json.dumps({"version": 3, "skills": skills}), encoding="utf-8")
 
-    def converge(self, *, prompt: bool, picked: list[str] | None = None, install_effect=None) -> tuple[int, dict]:
+    def converge(
+        self, *, prompt: bool, picked: list[str] | None = None, install_effect: Callable[..., bool] | None = None
+    ) -> tuple[int, dict[str, list[str]]]:
         """Run the converge flow with stubbed installers; returns (status, selection)."""
         plan = install_skills_mcps._build_install_plan(
             install_skills_mcps._parse(["--converge", "--skill-profile", "default", "--skill-agent", "claude"]),
@@ -807,16 +821,14 @@ class ConvergeTests(unittest.TestCase):
 
     def test_interrupted_offer_installs_and_records_nothing(self) -> None:
         self.write_lock({"tdd": {"source": "anything"}})
+        plan = install_skills_mcps._build_install_plan(install_skills_mcps._parse(["--converge"]), self.manifest)
+        assert plan is not None
         with (
             patch.object(install_skills_mcps, "choose", side_effect=SystemExit(130)),
             patch.object(install_skills_mcps, "_install_skills") as install,
             self.assertRaises(SystemExit),
         ):
-            install_skills_mcps._converge(
-                self.manifest,
-                install_skills_mcps._build_install_plan(install_skills_mcps._parse(["--converge"]), self.manifest),
-                prompt=True,
-            )
+            install_skills_mcps._converge(self.manifest, plan, prompt=True)
         install.assert_not_called()
         self.assertEqual(skill_lock.load_lock().offered, set())
 
@@ -847,7 +859,7 @@ class ConvergeTests(unittest.TestCase):
         path = skill_lock.lock_path()
         invalid = b'{"version":3,"skills":'
 
-        def install(*_):
+        def install(*_: object) -> bool:
             path.write_bytes(invalid)
             return True
 
@@ -919,7 +931,7 @@ class ConvergeTests(unittest.TestCase):
             patch.object(install_skills_mcps, "run") as run,
         ):
             self.assertTrue(install_skills_mcps._update_skills_cli())
-        run.assert_called_once_with(["npm", "install", "-g", install_skills_mcps.SKILLS_CLI_PACKAGE])
+        run.assert_called_once_with(["npm", "install", "-g", SKILLS_CLI_PACKAGE])
 
 
 # Runs `main` in a fresh interpreter behind the pty; any install call trips

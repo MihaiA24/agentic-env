@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Shared helpers for agentic env scripts."""
 
 import contextlib
@@ -8,20 +7,18 @@ import json
 import os
 import re
 import shutil
-import tarfile
 import subprocess
 import sys
+import tarfile
 import tempfile
 import urllib.request
-from pathlib import Path
-from pathlib import PurePosixPath
-from typing import Iterable
-from typing import NamedTuple
-from typing import Sequence
+from collections.abc import Iterable, Iterator, Sequence
+from pathlib import Path, PurePosixPath
+from typing import NamedTuple, cast
 
+import questionary
 from rich.console import Console
 from rich.prompt import Confirm
-import questionary
 
 console = Console()
 _VERBOSE_OUTPUT = False
@@ -82,7 +79,7 @@ def cmd_version_at_least(name: str, minimum: str, args: Iterable[str] = ("--vers
             # Cold-start venv CLIs (hermes) need ~10s on first run.
             timeout=60,
         )
-    except Exception:
+    except Exception:  # noqa: BLE001 — An unavailable version never satisfies the floor.
         return False
     return version_at_least(result.stdout + result.stderr, minimum)
 
@@ -136,7 +133,7 @@ def choose(prompt: str, options: Sequence[Option | str]) -> list[str]:
     ).ask()
     if picked is None:
         raise SystemExit(130)
-    return picked
+    return cast("list[str]", picked)
 
 
 def run(cmd: Iterable[str], *, cwd: str | None = None) -> str:
@@ -167,11 +164,11 @@ def fetch_url(url: str, timeout_sec: int) -> bytes:
     # Some CDNs (omp.sh, claude.ai) reject the default Python-urllib UA with 403.
     request = urllib.request.Request(url, headers={"User-Agent": "agentic-env/1.0"})
     with urllib.request.urlopen(request, timeout=timeout_sec) as response:
-        return response.read()
+        return cast("bytes", response.read())
 
 
 @contextlib.contextmanager
-def verified_download(url: str, expected_sha256: str, timeout_sec: int):
+def verified_download(url: str, expected_sha256: str, timeout_sec: int) -> Iterator[Path]:
     """Yield checksum-verified bytes on disk; cache only immutable caller identities.
 
     Locks are per URL/checksum, never per run. Keep lock files: unlinking a lock
@@ -244,7 +241,7 @@ def run_remote_script(
         else:
             # Floating scripts must still be fetched to detect upstream drift.
             payload = fetch_url(url, timeout_sec)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 — Download and cache failures are installer failures.
         warn(f"{label}: failed to download installer script: {exc}")
         return False
 
@@ -274,7 +271,7 @@ def run_remote_script(
     except subprocess.CalledProcessError:
         warn(f"{label}: installer script execution failed")
         return False
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 — Keep the installer diagnostic and cleanup.
         warn(f"{label}: installer script execution failed: {exc}")
         return False
     finally:
@@ -291,7 +288,7 @@ def install_pinned_binary_archive(
     try:
         with verified_download(url, expected_sha256, timeout_sec) as source:
             payload = source.read_bytes()
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 — Download and cache failures are installer failures.
         warn(f"{label}: failed to download release: {exc}")
         return False
 
@@ -309,17 +306,17 @@ def install_pinned_binary_archive(
             if len(members) != 1:
                 warn(f"{label}: release archive must contain exactly one {binary} binary")
                 return False
-            source = archive.extractfile(members[0])
-            if source is None:
+            stream = archive.extractfile(members[0])
+            if stream is None:
                 warn(f"{label}: cannot read {binary} from release archive")
                 return False
             fd, temporary = tempfile.mkstemp(prefix=f".{binary}.", dir=install_dir)
             with os.fdopen(fd, "wb") as target:
-                shutil.copyfileobj(source, target)
+                shutil.copyfileobj(stream, target)
         os.chmod(temporary, 0o755)
         os.replace(temporary, destination)
         temporary = None
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 — Keep the archive installer diagnostic and cleanup.
         warn(f"{label}: failed to install release: {exc}")
         return False
     finally:
@@ -399,7 +396,7 @@ def write_atomic_text(path: Path, content: str, *, dry_run: bool, backup: bool =
             temp_path = Path(stream.name)
         os.replace(temp_path, path)
         return True
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 — Keep the write diagnostic and cleanup.
         warn(f"{path}: atomic write failed: {exc}")
         if temp_path is not None and temp_path.exists():
             try:

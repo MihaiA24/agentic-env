@@ -5,6 +5,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from typing import IO, Any
 from unittest.mock import patch
 
 from agentic_env import configure_acp
@@ -194,7 +195,7 @@ class ConfigureAcpTests(unittest.TestCase):
         collision = destination / "pycharm.json"
         open_path = Path.open
 
-        def create_competing_file(path: Path, mode: str = "r", *args, **kwargs):
+        def create_competing_file(path: Path, mode: str = "r", *args: Any, **kwargs: Any) -> IO[Any]:
             if path == collision and mode == "x":
                 collision.write_bytes(b"created by another process\n")
             return open_path(path, mode, *args, **kwargs)

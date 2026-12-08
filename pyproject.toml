@@ -38,3 +38,13 @@ artifacts = [
 line-length = 120
 extend-exclude = ["agentic_env/skills", "agentic_env/vendored"]
 force-exclude = true
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+explicit_package_bases = true
+exclude = ['^agentic_env/(skills|vendored)/']
+
+[tool.vulture]
+min_confidence = 60
+exclude = ["agentic_env/skills/*", "agentic_env/vendored/*"]

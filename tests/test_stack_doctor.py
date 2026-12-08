@@ -10,7 +10,6 @@ from unittest.mock import patch
 from agentic_env import configure_agent_mcps, install_skills_mcps, stack_doctor
 from agentic_env.common import console
 
-
 # Bytes every configurator before 2026-11-20 wrote to ~/.omp/agent/skills/ponytail.
 _PONYTAIL_STUB = """---
 name: ponytail
@@ -100,8 +99,8 @@ class _Host:
         return stack
 
 
-def _run(host: _Host, **kwargs: object) -> tuple[int, str]:
-    with host.patched(**kwargs), console.capture() as capture:
+def _run(host: _Host, *, missing_commands: tuple[str, ...] = ()) -> tuple[int, str]:
+    with host.patched(missing_commands=missing_commands), console.capture() as capture:
         code = stack_doctor.main([])
     return code, capture.get()
 

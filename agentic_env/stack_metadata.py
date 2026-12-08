@@ -117,7 +117,7 @@ SKILL_AGENT_LOOKUP: Final[dict[str, str]] = {
 }
 
 # Metadata for install script remote contracts.
-AGENTS_INSTALL_REMOTE_CONTRACT: Final[dict[str, dict[str, object]]] = {
+AGENTS_INSTALL_REMOTE_CONTRACT: Final[dict[str, dict[str, str | bool]]] = {
     "hermes": {
         "label": "Hermes installer script",
         "reference": HERMES_INSTALL_URL,
@@ -143,7 +143,7 @@ AGENTS_INSTALL_REMOTE_CONTRACT: Final[dict[str, dict[str, object]]] = {
     },
 }
 
-SKILLS_INSTALL_REMOTE_CONTRACT: Final[dict[str, dict[str, object]]] = {
+SKILLS_INSTALL_REMOTE_CONTRACT: Final[dict[str, dict[str, str | bool]]] = {
     "skills_cli": {
         "label": "skills CLI",
         "reference": SKILLS_CLI_PACKAGE,

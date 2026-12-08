@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-import yaml
+import yaml  # type: ignore[import-untyped]  # PyYAML has no inline types.
 
 from agentic_env import common, configure_agent_mcps
 from agentic_env.stack_metadata import AGENTMEMORY_VERSION

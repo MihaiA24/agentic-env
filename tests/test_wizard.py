@@ -1,12 +1,12 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 import shutil
 import subprocess
 import tempfile
 import unittest
-
+from pathlib import Path
+from typing import cast
 
 TEMPLATE = Path(__file__).resolve().parents[1] / "agentic_env/vendored/mattpocock/skills/wizard/template.sh"
 KEEP_TOKEN = (
@@ -31,16 +31,18 @@ def parse_env(path: Path) -> dict[str, str]:
         [
             "node",
             "-e",
-            "const fs = require('node:fs'); "
-            "const {parseEnv} = require('node:util'); "
-            "console.log(JSON.stringify(parseEnv(fs.readFileSync(process.argv[1], 'utf8'))));",
+            (
+                "const fs = require('node:fs'); "
+                "const {parseEnv} = require('node:util'); "
+                "console.log(JSON.stringify(parseEnv(fs.readFileSync(process.argv[1], 'utf8'))));"
+            ),
             str(path),
         ],
         capture_output=True,
         text=True,
         check=True,
     )
-    return json.loads(parsed.stdout)
+    return cast("dict[str, str]", json.loads(parsed.stdout))
 
 
 @unittest.skipUnless(shutil.which("bash") and shutil.which("node"), "requires Bash and Node.js")
@@ -73,6 +75,7 @@ class WizardTests(unittest.TestCase):
                         input="\n",
                         capture_output=True,
                         text=True,
+                        check=False,
                     )
                     self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertEqual((root / ".env.kept").read_text(), value)
@@ -94,6 +97,7 @@ class WizardTests(unittest.TestCase):
                         ["bash", str(wizard), str(env_file), value],
                         capture_output=True,
                         text=True,
+                        check=False,
                     )
                     self.assertNotEqual(result.returncode, 0)
                     self.assertEqual(env_file.read_text(), original)
@@ -121,6 +125,7 @@ class WizardTests(unittest.TestCase):
                             input="\n",
                             capture_output=True,
                             text=True,
+                            check=False,
                         )
                         self.assertEqual(result.returncode, 0, result.stderr)
                         self.assertEqual((root / ".env.kept").read_text(), value)
@@ -142,6 +147,7 @@ class WizardTests(unittest.TestCase):
                             input="\n",
                             capture_output=True,
                             text=True,
+                            check=False,
                         )
                         self.assertNotEqual(result.returncode, 0)
                         self.assertIn("WIZARD_TOKEN", result.stderr)

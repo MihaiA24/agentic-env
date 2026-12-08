@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import shutil
 import subprocess
-import shlex
 import sys
 import tempfile
 import unittest
@@ -90,6 +90,7 @@ class CleanAcceptanceTests(unittest.TestCase):
                         env={**env, "AGENTIC_SMOKE_HOME": str(target)},
                         capture_output=True,
                         text=True,
+                        check=False,
                         timeout=10,
                     )
                     self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
@@ -154,6 +155,7 @@ class CleanAcceptanceTests(unittest.TestCase):
                             env={**inherited, "AGENTIC_SMOKE_HOME": str(home)},
                             capture_output=True,
                             text=True,
+                            check=False,
                             timeout=10,
                         )
                         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -231,6 +233,7 @@ class CleanAcceptanceTests(unittest.TestCase):
                     },
                     capture_output=True,
                     text=True,
+                    check=False,
                     timeout=10,
                 )
                 self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -279,6 +282,7 @@ class ChecksOnlyTests(unittest.TestCase):
                         env={**env, "DRIFT_EXIT": drift_exit},
                         capture_output=True,
                         text=True,
+                        check=False,
                         timeout=20,
                     )
                     self.assertEqual(

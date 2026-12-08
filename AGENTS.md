@@ -4,4 +4,4 @@
 - Vendored skills: `agentic_env/vendored/<pack>/skills/<name>/SKILL.md`; local adaptations in each pack's `UPSTREAM.md`. Packs and profiles: `agentic_env/skill-packs.json`. Repo-owned skills: `agentic_env/skills/`.
 - Upstream review of the curated packs: project skill `.agents/skills/review-skill-upstreams/`, runbook `guides/review-skill-upstreams.md`.
 - Guides for applying the stack to other repositories: `guides/`.
-- Local gate: run `./local-ci.sh` once when a branch's work is done, not per commit, then commit `local-ci.attestation` (README "Local gate"). For quick checks while working, run `uv run --frozen pytest -q`.
+- Local gate: run `./local-ci.sh` once when a branch's work is done, not per commit, then commit `local-ci.attestation` (README "Local gate"). While working, run `sh ./check.sh` for static checks and `uv run --frozen pytest -q` for Python tests.

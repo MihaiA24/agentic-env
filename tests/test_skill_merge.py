@@ -55,7 +55,7 @@ class MergeTests(unittest.TestCase):
         trees = {PINNED: root / "pinned", LATEST: root / "latest"}
         with (
             patch.object(skill_merge, "latest_ref", return_value=LATEST),
-            patch.object(skill_merge, "fetch_tree", side_effect=lambda repo, ref, **kw: trees[ref]),
+            patch.object(skill_merge, "fetch_tree", side_effect=lambda repo, ref, **_kwargs: trees[ref]),
         ):
             return skill_merge.main(["--skill-config", str(config), "--pack", "pack"])
 

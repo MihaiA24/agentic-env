@@ -11,7 +11,7 @@ import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-
+from typing import cast
 
 ROOT = Path(__file__).resolve().parents[1]
 DRIVE = """
@@ -24,34 +24,43 @@ raise SystemExit(0 if ok else 1)
 """
 
 
+class _ArtifactServer(ThreadingHTTPServer):
+    bodies: dict[str, bytes]
+    requests: list[str]
+    blocked: str | None
+    entered: threading.Event
+    release: threading.Event
+
+
 class ArtifactHost(BaseHTTPRequestHandler):
-    def do_GET(self):
-        self.server.requests.append(self.path)
-        body = self.server.bodies[self.path]
+    def do_GET(self) -> None:
+        server = cast("_ArtifactServer", self.server)
+        server.requests.append(self.path)
+        body = server.bodies[self.path]
         self.send_response(200)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
-        if self.path == self.server.blocked:
-            self.server.entered.set()
-            if not self.server.release.wait(10):
+        if self.path == server.blocked:
+            server.entered.set()
+            if not server.release.wait(10):
                 return
         try:
             self.wfile.write(body)
         except (BrokenPipeError, ConnectionResetError):
             pass
 
-    def log_message(self, *args):
+    def log_message(self, *args: object) -> None:
         pass
 
 
 @unittest.skipUnless(os.name == "posix", "artifact locks are for POSIX acceptance")
 class ArtifactCacheTests(unittest.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
         self.cache = self.root / "host-cache"
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), ArtifactHost)
+        self.server = _ArtifactServer(("127.0.0.1", 0), ArtifactHost)
         self.server.bodies, self.server.requests = {}, []
         self.server.blocked = None
         self.server.entered, self.server.release = threading.Event(), threading.Event()
@@ -62,12 +71,12 @@ class ArtifactCacheTests(unittest.TestCase):
         self.addCleanup(self.server.shutdown)
         self.addCleanup(self.server.release.set)
 
-    def publish(self, path, version):
+    def publish(self, path: str, version: str) -> bytes:
         body = f'#!/bin/sh\nprintf "{version}" > "$HOME/installed"\n'.encode()
         self.server.bodies[path] = body
         return body
 
-    def start(self, path, body, home, *, immutable=True):
+    def start(self, path: str, body: bytes, home: str, *, immutable: bool = True) -> subprocess.Popen[str]:
         target = self.root / home
         target.mkdir()
         process = subprocess.Popen(
@@ -89,19 +98,19 @@ class ArtifactCacheTests(unittest.TestCase):
         return process
 
     @staticmethod
-    def stop(process):
+    def stop(process: subprocess.Popen[str]) -> None:
         if process.poll() is None:
             process.kill()
         process.communicate(timeout=10)
 
-    def finish(self, process, expected=0):
+    def finish(self, process: subprocess.Popen[str], expected: int = 0) -> None:
         out, err = process.communicate(timeout=15)
         self.assertEqual(process.returncode, expected, out + err)
 
-    def entries(self):
+    def entries(self) -> list[Path]:
         return [p for p in self.cache.iterdir() if not p.suffix]
 
-    def test_fresh_installs_reuse_versions_and_repair_corruption(self):
+    def test_fresh_installs_reuse_versions_and_repair_corruption(self) -> None:
         old = self.publish("/v1/install.sh", "v1")
         self.finish(self.start("/v1/install.sh", old, "cold"))
         self.finish(self.start("/v1/install.sh", old, "warm"))
@@ -125,7 +134,7 @@ class ArtifactCacheTests(unittest.TestCase):
         self.assertEqual(entry.read_bytes(), old)
         self.assertEqual((self.root / "repaired/installed").read_text(), "v1")
 
-    def test_same_url_with_new_checksum_retains_old_identity(self):
+    def test_same_url_with_new_checksum_retains_old_identity(self) -> None:
         old = self.publish("/release", "old")
         self.finish(self.start("/release", old, "old"))
         new = self.publish("/release", "new")
@@ -134,7 +143,7 @@ class ArtifactCacheTests(unittest.TestCase):
         self.assertEqual((self.root / "old-again/installed").read_text(), "old")
         self.assertEqual(self.server.requests, ["/release", "/release"])
 
-    def test_bad_or_interrupted_download_never_publishes(self):
+    def test_bad_or_interrupted_download_never_publishes(self) -> None:
         body = self.publish("/installer", "valid")
         self.server.bodies["/installer"] = b"invalid bytes"
         self.finish(self.start("/installer", body, "bad"), expected=1)
@@ -155,7 +164,7 @@ class ArtifactCacheTests(unittest.TestCase):
         self.assertEqual((self.root / "retry/installed").read_text(), "valid")
         self.assertEqual(list(self.cache.glob("*.partial")), [])
 
-    def test_per_artifact_lock_deduplicates_without_blocking_other_artifacts(self):
+    def test_per_artifact_lock_deduplicates_without_blocking_other_artifacts(self) -> None:
         body = self.publish("/one", "one")
         other = self.publish("/two", "two")
         self.server.blocked = "/one"
@@ -174,7 +183,7 @@ class ArtifactCacheTests(unittest.TestCase):
         self.assertEqual((self.root / "first/installed").read_text(), "one")
         self.assertEqual((self.root / "second/installed").read_text(), "one")
 
-    def test_floating_script_drift_is_not_hidden_by_cache(self):
+    def test_floating_script_drift_is_not_hidden_by_cache(self) -> None:
         body = self.publish("/latest", "first")
         self.finish(self.start("/latest", body, "first", immutable=False))
         self.publish("/latest", "changed")

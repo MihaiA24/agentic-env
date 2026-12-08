@@ -1,11 +1,8 @@
 from __future__ import annotations
 
-import hashlib
-
-from typing import Mapping
+from collections.abc import Mapping
 
 from .common import is_valid_sha256, warn
-
 
 REMOTE_KIND_NPM = "npm"
 REMOTE_KIND_SCRIPT = "script"

@@ -29,8 +29,10 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from typing import cast
 
 from rich.table import Table
 
@@ -153,8 +155,8 @@ def locate_skill(root: Path | None, name: str) -> Path | None:
 
 def _api(route: str) -> object | None:
     try:
-        return json.loads(fetch_url(f"{GITHUB_API}{route}", _TIMEOUT_SEC))
-    except Exception as exc:  # network, rate limit, malformed payload
+        return cast("object", json.loads(fetch_url(f"{GITHUB_API}{route}", _TIMEOUT_SEC)))
+    except Exception as exc:  # noqa: BLE001 — Network, rate limit, or malformed payload.
         warn(f"github api {route}: {exc}")
         return None
 
@@ -182,8 +184,8 @@ def latest_ref(upstream: SkillUpstream) -> str | None:
         return None
 
     release = _api(f"/repos/{upstream.repo}/releases/latest")
-    if isinstance(release, dict) and isinstance(release.get("tag_name"), str):
-        return release["tag_name"]
+    if isinstance(release, dict) and isinstance(tag := release.get("tag_name"), str):
+        return tag
     tags = _api(f"/repos/{upstream.repo}/tags?per_page=1")
     if isinstance(tags, list) and tags and isinstance(tags[0], dict):
         name = tags[0].get("name")
@@ -202,7 +204,7 @@ def fetch_tree(repo: str, ref: str, *, offline: bool) -> Path | None:
     url = f"{CODELOAD}/{repo}/tar.gz/{ref}"
     try:
         payload = fetch_url(url, _TIMEOUT_SEC)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 — An unavailable download leaves upstream unverified.
         warn(f"{repo}@{ref}: download failed ({exc})")
         return None
 
@@ -217,7 +219,7 @@ def fetch_tree(repo: str, ref: str, *, offline: bool) -> Path | None:
         if target.exists():
             shutil.rmtree(target)
         shutil.move(str(extracted), str(target))
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 — An unextractable download leaves upstream unverified.
         warn(f"{repo}@{ref}: extraction failed ({exc})")
         return None
     finally:
@@ -312,7 +314,9 @@ def load_baseline(path: Path = BASELINE_PATH) -> dict[str, dict[str, str]]:
     }
 
 
-def _origin_status(manifest: SkillManifest, pack: str, skill: str, lock: dict[str, dict]) -> str | None:
+def _origin_status(
+    manifest: SkillManifest, pack: str, skill: str, lock: Mapping[str, Mapping[str, object]]
+) -> str | None:
     """`foreign:<source>` when the skills CLI recorded another repo as the origin
     of a remote pack's skill. Vendored installs are judged by content alone: the
     skills CLI keeps a stale remote source in the lock after a local install."""
@@ -331,7 +335,7 @@ def inspect_pack(
     pack: str,
     *,
     baseline: dict[str, dict[str, str]],
-    lock: dict[str, dict],
+    lock: Mapping[str, Mapping[str, object]],
     offline: bool,
     check_upstream: bool,
     check_installed: bool = True,
@@ -396,6 +400,7 @@ def inspect_pack(
             else:
                 upstream_status = "ok" if pinned_digest == latest_digest else "changed"
             if show_diff:
+                assert upstream is not None
                 upstream_diff = diff_skill(
                     pinned_dir,
                     latest_dir,
@@ -626,11 +631,13 @@ def main(argv: list[str] | None = None) -> int:
         if manifest is None:
             return 1
 
+        packs: tuple[str, ...] | list[str]
         if args.skill_profile is not None:
-            packs = manifest.profiles.get(args.skill_profile.strip())
-            if packs is None:
+            profile_packs = manifest.profiles.get(args.skill_profile.strip())
+            if profile_packs is None:
                 warn(f"Unknown skill profile: {args.skill_profile}")
                 return 1
+            packs = profile_packs
         elif args.pack:
             packs = [name.strip().lower() for name in args.pack]
             unknown = [name for name in packs if name not in manifest.packs]

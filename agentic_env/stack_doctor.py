@@ -252,8 +252,12 @@ def _check_hermes() -> list[Check]:
     else:
         for server in cfg.MCP_SERVERS.values():
             entry = f"mcp_servers.{server.name}"
-            present = isinstance(entries, dict) and server.name in entries
-            drift = cfg.mcp_entry_drift(entries[server.name], server) if present else "missing"
+            if isinstance(entries, dict) and server.name in entries:
+                present = True
+                drift = cfg.mcp_entry_drift(entries[server.name], server)
+            else:
+                present = False
+                drift = "missing"
             checks.append(
                 Check(
                     f"hermes {entry}",

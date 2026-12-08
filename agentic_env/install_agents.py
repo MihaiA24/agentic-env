@@ -31,8 +31,8 @@ from .common import (
     run_remote_script,
     set_verbose,
     skip,
-    warn,
     verified_download,
+    warn,
 )
 from .remote_install_contract import validate_remote_contract
 from .stack_metadata import (
@@ -40,9 +40,9 @@ from .stack_metadata import (
     CLAUDE_INSTALL_SHA256,
     CLAUDE_INSTALL_URL,
     HERMES_COMMIT,
-    HERMES_TAG,
     HERMES_INSTALL_SHA256,
     HERMES_INSTALL_URL,
+    HERMES_TAG,
     OMP_RELEASES_URL,
     OPENAI_CODEX_PACKAGE,
     STACK_VERSION_FLOORS,
@@ -152,7 +152,7 @@ def _omp_latest_tag() -> str:
         headers={"User-Agent": "agentic-env/1.0"},
     )
     with urllib.request.urlopen(request, timeout=30) as response:
-        resolved = response.url
+        resolved: str = response.url
     prefix = f"{OMP_RELEASES_URL}/tag/"
     tag = resolved.removeprefix(prefix)
     if not resolved.startswith(prefix) or not _OMP_TAG.fullmatch(tag):
@@ -195,7 +195,7 @@ def _install_omp_release() -> bool:
         tag = _omp_latest_tag()
         release = f"{OMP_RELEASES_URL}/download/{tag}"
         sums = fetch_url(f"{release}/SHA256SUMS.txt", 30).decode()
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 — Report failure at the release-download boundary.
         warn(f"OMP / Oh My Pi: release download failed: {exc}")
         return False
 
@@ -214,17 +214,19 @@ def _install_omp_release() -> bool:
     try:
         install_dir.mkdir(parents=True, exist_ok=True)
         fd, temporary = tempfile.mkstemp(prefix=".omp.", dir=install_dir)
-        with os.fdopen(fd, "wb") as target:
-            with verified_download(f"{release}/{asset}", expected[0], 120) as source:
-                with source.open("rb") as payload:
-                    shutil.copyfileobj(payload, target, length=1 << 20)
+        with (
+            os.fdopen(fd, "wb") as target,
+            verified_download(f"{release}/{asset}", expected[0], 120) as source,
+            source.open("rb") as payload,
+        ):
+            shutil.copyfileobj(payload, target, length=1 << 20)
         os.chmod(temporary, 0o755)
         if not cmd_version_at_least(temporary, floor):
             warn("OMP / Oh My Pi: downloaded executable fails the reviewed version floor")
             return False
         os.replace(temporary, install_dir / "omp")
         temporary = None
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 — Report installation failure and clean up its temporary file.
         warn(f"OMP / Oh My Pi: failed to install {tag}/{asset}: {exc}")
         return False
     finally:
@@ -407,9 +409,7 @@ def main(argv: list[str] | None = None) -> int:
     rows = [option for option, _ in installers]
     if args.all:
         picked = [option.value for option in rows if option.value not in _DESKTOP_CLIENTS]
-    elif args.client:
-        picked = []
-    elif non_interactive:
+    elif args.client or non_interactive:
         picked = []
     else:
         picked = choose("Select agents and desktop clients to install", rows)

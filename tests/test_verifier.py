@@ -1,12 +1,10 @@
 from __future__ import annotations
 
-from contextlib import redirect_stderr, redirect_stdout
 import hashlib
 import importlib.util
 import io
 import json
 import os
-from pathlib import Path
 import select
 import shutil
 import socket
@@ -14,8 +12,9 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
 from unittest.mock import patch
-
 
 CONTROL = Path(__file__).resolve().parents[1] / ".agents/skills/verify-agentic-env/verifier/control.py"
 
@@ -333,6 +332,7 @@ class VerifierSafetyTests(unittest.TestCase):
             stdout=subprocess.PIPE,
             text=True,
         ) as holder:
+            assert holder.stdout is not None
             try:
                 ready, _, _ = select.select([holder.stdout], [], [], 5)
                 self.assertTrue(ready, "lock holder did not become ready")

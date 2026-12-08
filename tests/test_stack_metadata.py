@@ -4,10 +4,9 @@ import hashlib
 import io
 import tarfile
 import tempfile
-
 import unittest
-from unittest.mock import patch
 from pathlib import Path
+from unittest.mock import patch
 
 from agentic_env import (
     configure_agent_mcps,
@@ -34,15 +33,16 @@ class StackMetadataTests(unittest.TestCase):
         assert install_agents._REMOTE_INSTALL_CONTRACT is stack_metadata.AGENTS_INSTALL_REMOTE_CONTRACT
         assert install_skills_mcps._REMOTE_INSTALL_CONTRACT is stack_metadata.SKILLS_INSTALL_REMOTE_CONTRACT
 
-        assert install_agents.HERMES_INSTALL_URL == stack_metadata.HERMES_INSTALL_URL
-        assert install_agents.OPENAI_CODEX_PACKAGE == stack_metadata.OPENAI_CODEX_PACKAGE
-        assert install_agents.CLAUDE_INSTALL_URL == stack_metadata.CLAUDE_INSTALL_URL
-        assert install_skills_mcps.SKILL_AGENT_LOOKUP == stack_metadata.SKILL_AGENT_LOOKUP
-        assert install_skills_mcps.SKILL_AGENT_CLI_NAMES == stack_metadata.SKILL_AGENT_CLI_NAMES
-        assert install_skills_mcps.SKILL_AGENTS == stack_metadata.SKILL_AGENTS
-        assert install_skills_mcps.SKILLS_CLI_PACKAGE == stack_metadata.SKILLS_CLI_PACKAGE
-        assert install_skills_mcps.AGENTMEMORY_NPM_PACKAGE == stack_metadata.AGENTMEMORY_NPM_PACKAGE
-        assert install_skills_mcps.CODEBASE_MEMORY_ARCHIVES is stack_metadata.CODEBASE_MEMORY_ARCHIVES
+        # Inspect the values the installers imported, not their public API.
+        assert install_agents.HERMES_INSTALL_URL == stack_metadata.HERMES_INSTALL_URL  # type: ignore[attr-defined]
+        assert install_agents.OPENAI_CODEX_PACKAGE == stack_metadata.OPENAI_CODEX_PACKAGE  # type: ignore[attr-defined]
+        assert install_agents.CLAUDE_INSTALL_URL == stack_metadata.CLAUDE_INSTALL_URL  # type: ignore[attr-defined]
+        assert install_skills_mcps.SKILL_AGENT_LOOKUP == stack_metadata.SKILL_AGENT_LOOKUP  # type: ignore[attr-defined]
+        assert install_skills_mcps.SKILL_AGENT_CLI_NAMES == stack_metadata.SKILL_AGENT_CLI_NAMES  # type: ignore[attr-defined]
+        assert install_skills_mcps.SKILL_AGENTS == stack_metadata.SKILL_AGENTS  # type: ignore[attr-defined]
+        assert install_skills_mcps.SKILLS_CLI_PACKAGE == stack_metadata.SKILLS_CLI_PACKAGE  # type: ignore[attr-defined]
+        assert install_skills_mcps.AGENTMEMORY_NPM_PACKAGE == stack_metadata.AGENTMEMORY_NPM_PACKAGE  # type: ignore[attr-defined]
+        assert install_skills_mcps.CODEBASE_MEMORY_ARCHIVES is stack_metadata.CODEBASE_MEMORY_ARCHIVES  # type: ignore[attr-defined]
 
         assert configure_agent_mcps.AGENT_CHOICES == stack_metadata.CONFIGURE_AGENT_CHOICES
 

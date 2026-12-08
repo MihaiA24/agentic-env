@@ -413,6 +413,8 @@ Keep that HOME for inspection/rechecks; use a new empty directory for another fr
 
 ### Local gate
 
+Run `sh ./check.sh` to check Python lint, formatting, types, and dead code in your working tree. It stops at the first failed check.
+
 GitHub runs this repository's workflow only on manual dispatch (since 2026-10-25). Run the gate once, when a branch's work is done, on Linux or macOS with Docker running, then commit its record. On an Apple Silicon Mac with the [Native Apple Silicon](#native-apple-silicon) prerequisites it also runs native macOS acceptance; elsewhere it skips that leg and the record says so. A pull-request check warns, without blocking, while the head has no matching record.
 
 ```bash
@@ -421,7 +423,7 @@ git add local-ci.attestation && git commit -m "chore: attest local checks"
 ./local-ci.sh --verify            # or --verify <ref>, e.g. a fetched PR head
 ```
 
-The gate exports the committed HEAD with `git archive`, so uncommitted and untracked files are never tested. It runs the Python suite and both Bun hook suites first, then Debian, Arch and (on Apple Silicon) native macOS acceptance in parallel, each through fresh installation, an explicit isolated update and checks-only. Logs stay in the printed temporary directory when a leg fails. On Apple Silicon the amd64 containers run under emulation.
+The gate exports the committed HEAD with `git archive`, so uncommitted and untracked files are never tested. It runs `sh ./check.sh`, the Python suite, and both Bun hook suites first. Then it runs Debian, Arch, and (on Apple Silicon) native macOS acceptance in parallel. Each leg runs a fresh installation, an explicit isolated update, and checks-only mode. Logs stay in the printed temporary directory when a leg fails. On Apple Silicon the amd64 containers run under emulation.
 
 #### Host-wide artifact cache
 

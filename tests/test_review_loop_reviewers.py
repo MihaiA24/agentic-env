@@ -2,12 +2,11 @@ from __future__ import annotations
 
 import hashlib
 import json
-from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
-
+from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parents[1] / "agentic_env/vendored/pstack/skills/review-loop/scripts/run_reviewers.py"
 
@@ -52,6 +51,7 @@ class ReviewLoopReviewerTests(unittest.TestCase):
                 ],
                 capture_output=True,
                 text=True,
+                check=False,
             )
             self.assertEqual(result.returncode, 0, result.stderr)
             summary = json.loads((output / "reviewers.json").read_text())
@@ -99,6 +99,7 @@ class ReviewLoopReviewerTests(unittest.TestCase):
                     "fixture/broken",
                 ],
                 capture_output=True,
+                check=False,
                 text=True,
             )
             self.assertEqual(result.returncode, 2, result.stderr)

@@ -11,8 +11,9 @@ import shlex
 import shutil
 import subprocess
 import sys
-from pathlib import Path, PureWindowsPath
+from collections.abc import Container
 from dataclasses import dataclass, field
+from pathlib import Path, PureWindowsPath
 
 import questionary
 
@@ -23,8 +24,8 @@ from .common import (
     choose,
     cmd_exists,
     cmd_version_at_least,
-    install_pinned_binary_archive,
     info,
+    install_pinned_binary_archive,
     interactive,
     ok,
     run,
@@ -40,12 +41,12 @@ from .stack_metadata import (
     AGENTMEMORY_NPM_PACKAGE,
     CODEBASE_MEMORY_ARCHIVES,
     CODEBASE_MEMORY_RELEASE_BASE,
-    SKILL_AGENTS,
     SKILL_AGENT_CLI_NAMES,
     SKILL_AGENT_LOOKUP,
+    SKILL_AGENTS,
     SKILLS_CLI_PACKAGE,
-    STACK_VERSION_FLOORS,
     SKILLS_INSTALL_REMOTE_CONTRACT,
+    STACK_VERSION_FLOORS,
 )
 
 _REMOTE_INSTALL_CONTRACT = SKILLS_INSTALL_REMOTE_CONTRACT
@@ -793,7 +794,7 @@ def _install_skill_directory(
     vendored packs from this checkout, remote packs from their pinned GitHub tarball."""
     from .skill_drift import locate_skill, source_root  # skill_drift imports this module
 
-    wanted: dict[str, list[str]] = {}
+    wanted: dict[str, list[str] | tuple[str, ...]] = {}
     for name, skills in selection.items():
         pack = manifest.packs[name]
         wanted[name] = skills or pack.skills
@@ -971,7 +972,7 @@ def _update_skills_cli() -> bool:
 def _converge_selection(
     manifest: SkillManifest,
     profile_packs: tuple[str, ...],
-    lock: dict[str, dict],
+    lock: Container[str],
     offered: set[str],
 ) -> tuple[dict[str, list[str]], list[str]]:
     """What a converge run installs, and the roster skills to offer for the first time.
@@ -1020,7 +1021,7 @@ def _pick_offered(manifest: SkillManifest, offer: list[str]) -> dict[str, list[s
     return picked
 
 
-def _from_pack(manifest: SkillManifest, entry: dict) -> bool:
+def _from_pack(manifest: SkillManifest, entry: dict[str, object]) -> bool:
     """Require the exact local pack path or a configured remote repository."""
     source = entry.get("source")
     if not isinstance(source, str):
@@ -1093,6 +1094,7 @@ def _prune_dropped(manifest: SkillManifest, lock: skill_lock.SkillLock) -> tuple
         except (OSError, RuntimeError, UnicodeError) as exc:
             warn(f"{name}: left the roster but kept: cannot verify installation ({exc})")
             continue
+        assert links is not None
 
         try:
             for link in links:

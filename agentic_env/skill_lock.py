@@ -10,9 +10,10 @@ import hashlib
 import json
 import os
 import stat
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any, cast
 
 from .common import write_atomic_text
 
@@ -58,11 +59,11 @@ class InvalidLock(ValueError):
 @dataclass
 class SkillLock:
     path: Path
-    _payload: dict
+    _payload: dict[str, Any]
 
     @property
-    def skills(self) -> dict[str, dict]:
-        return self._payload["skills"]
+    def skills(self) -> dict[str, dict[str, object]]:
+        return cast("dict[str, dict[str, object]]", self._payload["skills"])
 
     @property
     def offered(self) -> set[str]:
@@ -107,7 +108,7 @@ def load_lock() -> SkillLock:
     return SkillLock(path, payload)
 
 
-def matches_record(folder: Path, entry: dict) -> bool:
+def matches_record(folder: Path, entry: Mapping[str, object]) -> bool:
     """Whether `folder` still holds what the CLI installed. Local sources record a
     SHA-256 over the folder's files; GitHub sources record the Git tree id."""
     expected = entry.get("skillFolderHash")

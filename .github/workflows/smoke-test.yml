@@ -19,6 +19,9 @@ jobs:
       - name: Prepare uv
         uses: astral-sh/setup-uv@v6
 
+      - name: Run static checks
+        run: sh ./check.sh
+
       - name: Run unit tests
         run: uv run --frozen pytest -q
 

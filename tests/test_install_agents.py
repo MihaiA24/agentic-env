@@ -329,13 +329,16 @@ class UpdateTests(unittest.TestCase):
             self.addCleanup(patcher.stop)
 
     def fake(self, name: str, output: str, *, fail: str = "never") -> None:
-        """Stand-in `name`: logs its arguments, exits 1 when the first is `fail`, answers
-        `prefix` with the stand-in npm prefix, else prints `output`."""
+        """Stand-in `name`: logs its arguments, exits 1 when the first is `fail`, else
+        prints `output`. A stand-in npm answers `prefix -g` with the stand-in prefix."""
         script = self.bin / name
+        npm_prefix = (
+            f'[ "$*" = "prefix -g" ] && echo {shlex.quote(str(self.prefix))} && exit 0\n'
+            if name == "npm" else ""
+        )
         script.write_text(
             f'#!/bin/sh\necho "{name} $*" >> {shlex.quote(str(self.log))}\n'
-            f"[ \"$1\" = {shlex.quote(fail)} ] && exit 1\n"
-            f"[ \"$1\" = prefix ] && echo {shlex.quote(str(self.prefix))} && exit 0\n"
+            f"[ \"$1\" = {shlex.quote(fail)} ] && exit 1\n{npm_prefix}"
             f"echo {name}: warning >&2\nprintf '%s\\n' {shlex.quote(output)}\n"
         )
         script.chmod(0o755)
@@ -385,8 +388,11 @@ class UpdateTests(unittest.TestCase):
         shadow.mkdir()
         shutil.copy(self.bin / "codex", shadow / "codex")
         self.fake("npm", "99.1.0")
-        with patch.dict(os.environ, {"PATH": f"{shadow}{os.pathsep}{self.bin}"}):
+        with patch.dict(os.environ, {"PATH": f"{shadow}{os.pathsep}{self.bin}"}), patch.object(
+            install_agents, "warn"
+        ) as warn:
             self.assertFalse(install_agents._install_codex(True, update=True))
+        self.assertIn(f"({shadow / 'codex'}) is not {self.bin / 'codex'}", warn.call_args_list[0].args[0])
 
 
 class InstallAgentsTests(unittest.TestCase):

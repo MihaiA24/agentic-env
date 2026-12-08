@@ -132,7 +132,7 @@ Every tracked tool or process is in exactly one state; the state names the bar f
   - _Avoid_: Convergence to exact versions, mixed pinned/latest update, fresh install, deployment (unqualified)
 
 - **Skill converge**
-  - The `--converge` skills phase of `agentic-bootstrap`. It refreshes the roster skills the skills CLI lock records, offers each missing roster skill once on a terminal, and removes verified _dropped_ installations. A missing lock or a valid lock with no roster skills and no offers takes the profile packs. An invalid lock stops the skills phase.
+  - The `--converge` skills phase of `agentic-bootstrap`. It refreshes the roster skills the skills CLI lock records, offers each missing roster skill on a terminal until it is declined or installed, and removes verified _dropped_ installations. A missing lock or a valid lock with no roster skills and no offers takes the profile packs. An invalid lock stops the skills phase.
   - _Avoid_: Sync, reinstall-all
 
 - **Reviewed version floor**

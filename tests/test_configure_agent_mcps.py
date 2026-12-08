@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -530,41 +529,36 @@ known_plugin_toolsets:
                         self.assertTrue(copied.exists())
                 self.assertEqual(configure_agent_mcps.main([*args, "--yes"]), 0)
             self.assertFalse(managed.exists())
-            self.assertFalse(copied.exists())
+            self.assertEqual((copied / "SKILL.md").read_bytes(), b"# tdd\n")
             self.assertEqual(linked.readlink(), external)
             for path, content in kept.items():
                 self.assertEqual(path.read_bytes(), content)
 
-    def test_omp_store_copy_cleanup_keeps_differing_and_linked_copies(self) -> None:
+    def test_omp_copy_via_aliased_root_survives_even_when_discovery_is_disabled(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir).resolve()
-            store, omp, pi, elsewhere = (root / name for name in ("store", "omp", "pi", "elsewhere"))
-            for base in (store, omp, pi, elsewhere):
-                for name in ("same", "edited", "linked", "mounted"):
-                    (base / name / "references").mkdir(parents=True)
-                    (base / name / "SKILL.md").write_text(f"# {name}\n", encoding="utf-8")
-                    (base / name / "references" / "notes.md").write_text("notes\n", encoding="utf-8")
-            (omp / "edited" / "references" / "notes.md").write_text("my notes\n", encoding="utf-8")
-            for name, target in (("linked", elsewhere / "linked"), ("mounted", store / "mounted")):
-                shutil.rmtree(omp / name)
-                (omp / name).symlink_to(target, target_is_directory=True)
-            (omp / "own").mkdir()
-            (omp / ".DS_Store").write_bytes(b"\0")
+            store, omp, pi, dotfiles = (root / name for name in ("store", "omp", "pi", "dotfiles"))
+            for base in (store, dotfiles):
+                (base / "tdd").mkdir(parents=True)
+                (base / "tdd" / "SKILL.md").write_bytes(b"# tdd\n")
+            omp.symlink_to(dotfiles, target_is_directory=True)
+            nested = dotfiles / "tdd" / "private-link"
+            nested.symlink_to(root / "missing")
+            config = root / "config.yml"
+            config.write_text("skills:\n  enableAgentsUser: false\n", encoding="utf-8")
             with (
                 patch.object(configure_agent_mcps, "OMP_SKILL_ROOTS", (omp, pi)),
                 patch.object(configure_agent_mcps, "CANONICAL_SKILL_ROOT", store),
+                patch.object(configure_agent_mcps, "OMP_MCP_PATHS", (root / "mcp.json",)),
+                patch.object(configure_agent_mcps, "OMP_AGENT_CONFIG_PATH", config),
+                common.console.capture() as output,
             ):
-                copies = [omp / "edited", omp / "linked", omp / "same"]
-                self.assertEqual(configure_agent_mcps.omp_store_copies(), copies)
-                self.assertTrue(configure_agent_mcps.remove_omp_store_copies(dry_run=True))
-                self.assertEqual(configure_agent_mcps.omp_store_copies(), copies)
-                self.assertTrue(configure_agent_mcps.remove_omp_store_copies(dry_run=False))
-                self.assertEqual(configure_agent_mcps.omp_store_copies(), copies[:2])
-            self.assertEqual((omp / "edited" / "references" / "notes.md").read_text(encoding="utf-8"), "my notes\n")
-            self.assertTrue((store / "same" / "SKILL.md").is_file())
-            self.assertTrue((omp / "own").is_dir())
-            # OMP 19.3 no longer loads the legacy pi root, so its copies stay.
-            self.assertTrue((pi / "same" / "SKILL.md").is_file())
+                result = configure_agent_mcps.main(["--agent", "omp", "--server", "all", "--yes"])
+            self.assertEqual(result, 1)
+            self.assertIn("check which copy OMP loads", output.get())
+            self.assertEqual(omp.readlink(), dotfiles)
+            self.assertEqual(nested.readlink(), root / "missing")
+            self.assertEqual((dotfiles / "tdd" / "SKILL.md").read_bytes(), b"# tdd\n")
 
     def test_install_skills_omits_excluded_servers_on_omp(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:

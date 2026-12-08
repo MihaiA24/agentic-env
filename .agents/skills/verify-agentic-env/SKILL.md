@@ -112,6 +112,16 @@ Review exact removals first. Cleanup removes only this owned workspace/cache, no
 
 `logs` reads the latest retained run/observation; `logs --run` accepts the exact basename printed by a prior drive. Keep evidence directories and any separately captured acceptance transcripts after workspace/container teardown. No uninstall or cleanup of the user's stack is part of verification.
 
+## Smoke test
+
+From the checkout root, with the repository's pytest environment already available, run the test by explicit path:
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 uv run --frozen --no-sync pytest -q -p no:cacheprovider .agents/skills/verify-agentic-env/test_smoke.py
+```
+
+The test stages the real sources in a unique temporary checkout. It runs real `launch`, `doctor` and script-copy commands, compares the installed package bytes with the source, and runs cleanup even after a failure. It checks that cleanup removes its workspace and preserves copy evidence. The disposable launch uses its own uv cache; it may fetch the frozen dependencies. Require the runner to report one passed test. `drive tests --suite verifier` is the separate safety regression suite, not this smoke test.
+
 ## Helpers
 
 The shipped executable is `.agents/skills/verify-agentic-env/verifier/control.py`; examples invoke it with Python explicitly. Discover the full implemented interface with:

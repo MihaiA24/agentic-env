@@ -96,11 +96,44 @@ class CleanAcceptanceTests(unittest.TestCase):
             self.assertFalse((host / "update-marker").exists())
             self.assertEqual((isolated / "update-marker").read_text(), "updated")
 
+    def test_shared_cache_accepts_an_acceptance_home_inside_a_git_repository(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            checkout = root / "checkout"
+            checkout.mkdir()
+            for script in (WRAPPER, WRAPPER.with_name("acceptance-cache.sh")):
+                shutil.copyfile(script, checkout / script.name)
+            (checkout / "docker-smoke-test.sh").write_text("exit 0\n", encoding="utf-8")
+            repository = root / "repo"
+            subprocess.run(["git", "init", "--quiet", str(repository)], check=True, timeout=10)
+            home = repository / "home"
+            host = root / "host"
+            host.mkdir()
+            env = {
+                **os.environ,
+                "HOME": str(host),
+                "GITHUB_SHA": "fixture",
+                "AGENTIC_PREREQ_PATH": os.defpath,
+                "AGENTIC_SMOKE_HOME": str(home),
+                "AGENTIC_ACCEPTANCE_CACHE": str(root / "cache"),
+            }
+            for mode in ("0", "1"):
+                with self.subTest(skip_install=mode):
+                    result = subprocess.run(
+                        ["/bin/sh", str(checkout / WRAPPER.name)],
+                        env={**env, "SKIP_INSTALL": mode},
+                        capture_output=True, text=True, timeout=10,
+                    )
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual((home / ".cache/npm/_cacache").readlink(), root / "cache/npm/_cacache")
+
     def test_only_download_content_is_shared_between_fresh_acceptance_homes(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary).resolve()
             checkout = root / "checkout"
             checkout.mkdir()
+            helper = WRAPPER.with_name("acceptance-cache.sh")
+            shutil.copyfile(helper, checkout / helper.name)
             shutil.copyfile(WRAPPER, checkout / WRAPPER.name)
             (checkout / "docker-smoke-test.sh").write_text(
                 f'exec {shlex.quote(sys.executable)} {shlex.quote(str(checkout / "probe.py"))}\n',
@@ -191,6 +224,8 @@ class CleanAcceptanceTests(unittest.TestCase):
             checkout = root / "checkout"
             checkout.mkdir()
             shutil.copyfile(WRAPPER, checkout / WRAPPER.name)
+            helper = WRAPPER.with_name("acceptance-cache.sh")
+            shutil.copyfile(helper, checkout / helper.name)
             (checkout / "docker-smoke-test.sh").write_text("exit 0\n", encoding="utf-8")
             host = root / "host"
             host.mkdir()
@@ -201,9 +236,14 @@ class CleanAcceptanceTests(unittest.TestCase):
             (unsafe / "uv").symlink_to(checkout, target_is_directory=True)
             foreign = root / "another-worktree"
             subprocess.run(["git", "init", "-q", str(foreign)], check=True, timeout=10)
+            derived = root / "derived"
+            (derived / "npm").mkdir(parents=True)
+            subprocess.run(["git", "init", "-q", str(derived / "npm" / "_cacache")],
+                           check=True, timeout=10)
+            derived_paths = sorted(derived.rglob("*"))
             for index, cache in enumerate(("relative", "/", str(host), str(checkout / "cache"),
                                             str(alias / "cache"), str(unsafe), str(foreign / "cache"),
-                                            "acceptance-home")):
+                                            str(derived), "acceptance-home")):
                 home = root / f"isolated-{index}"
                 selected = str(home / "cache") if cache == "acceptance-home" else cache
                 result = subprocess.run(
@@ -214,6 +254,9 @@ class CleanAcceptanceTests(unittest.TestCase):
                     capture_output=True, text=True, timeout=10,
                 )
                 self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertFalse((checkout / "cache").exists())
+            self.assertFalse((foreign / "cache").exists())
+            self.assertEqual(sorted(derived.rglob("*")), derived_paths)
 
 
 @unittest.skipUnless(os.name == "posix", "smoke runner needs a POSIX shell")

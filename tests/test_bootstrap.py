@@ -119,12 +119,26 @@ class BootstrapTests(unittest.TestCase):
             ["--skill-agent", "bad-agent"],
             ["--server", "not-a-server"],
             ["--skill-profile", ""],
+            ["--skill-profile", "DEFAULT"],
+            ["--skill-profile", "not-a-profile", "--dry-run"],
         ):
             with self.subTest(argv=argv):
                 self.assertEqual(bootstrap.main(argv), 1)
                 agents_main.assert_not_called()
                 skills_main.assert_not_called()
                 configure_main.assert_not_called()
+                doctor_main.assert_not_called()
+
+    def test_bootstrap_profile_uses_manifest_whitespace_and_skip_semantics(self) -> None:
+        args = bootstrap._parse(["--skill-profile", " default "])
+        plan = bootstrap._bootstrap_plan(args)
+        assert plan is not None
+        self.assertIn(" default ", plan[1].argv)
+
+        args = bootstrap._parse(["--skip-install-skills", "--skill-profile", "not-selected"])
+        plan = bootstrap._bootstrap_plan(args)
+        assert plan is not None
+        self.assertFalse(plan[1].requested)
 
     @patch("agentic_env.bootstrap.install_agents.main")
     @patch("agentic_env.bootstrap.install_skills_mcps.main")

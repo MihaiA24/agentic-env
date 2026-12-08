@@ -11,6 +11,8 @@ Nothing is written.
 from __future__ import annotations
 
 import argparse
+import os
+import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -22,7 +24,6 @@ from . import install_skills_mcps
 from .common import cmd_exists, cmd_version_at_least, console, load_json_object
 from .stack_metadata import STACK_VERSION_FLOORS
 
-CLAUDE_USER_CONFIG_PATH = Path.home() / ".claude.json"
 SECONDARY_AGENTS = ("hermes", "claude", "codex", "agentmemory")
 
 FIX_CONFIGURE = "agentic-configure-agent-mcps --yes"
@@ -127,36 +128,6 @@ def _check_omp_mcp(path: Path) -> list[Check]:
     return checks
 
 
-def _check_claude_import() -> list[Check]:
-    """OMP's claude-import mounts ~/.claude.json servers: excluded names (bar
-    `cfg.CLAUDE_IMPORT_ALLOWED`) and read-interception prose are forbidden there too."""
-    prose = "~/.claude.json: no read-interception prose"
-    absent = "~/.claude.json: excluded servers absent"
-    if not CLAUDE_USER_CONFIG_PATH.exists():
-        return [Check(prose, True, "absent"), Check(absent, True, "absent")]
-    loaded = _mcp_servers(CLAUDE_USER_CONFIG_PATH)
-    if loaded is None:
-        return [Check(prose, False, "unreadable JSON", "fix ~/.claude.json by hand")]
-    servers = loaded[0]
-    hits = _interception_prose(servers)
-    forbidden = [name for name in cfg.OMP_EXCLUDED_SERVERS if name not in cfg.CLAUDE_IMPORT_ALLOWED]
-    mounted = [name for name in forbidden if name in servers]
-    return [
-        Check(
-            prose,
-            not hits,
-            ", ".join(hits) if hits else "clean",
-            "delete mcpServers.<name> from ~/.claude.json" if hits else "",
-        ),
-        Check(
-            absent,
-            not mounted,
-            ", ".join(mounted) if mounted else ", ".join(forbidden),
-            " && ".join(f"delete mcpServers.{name} from ~/.claude.json" for name in mounted),
-        ),
-    ]
-
-
 def _check_agent_config() -> list[Check]:
     path = cfg.OMP_AGENT_CONFIG_PATH
     if not path.exists():
@@ -186,26 +157,64 @@ def _check_agent_config() -> list[Check]:
     return checks
 
 
+def _imports_rules(text: str, native: Path, managed: Path) -> bool:
+    """Follow OMP's direct @path grammar: code spans and fences are literal, `\\ ` escapes a space."""
+    fence = ""
+    for line in text.split("\n"):
+        marker = re.match(r"[ \t]*(`{3,}|~{3,})", line)
+        if marker:
+            run = marker[1]
+            if not fence:
+                fence = run
+            elif run.startswith(fence):
+                fence = ""
+            continue
+        if fence:
+            continue
+        for token in re.finditer(r"(?:^|[ \t])@([./~A-Za-z0-9_-](?:\\ |[^\s])*)", line):
+            if len(re.findall(r"`+", line[:token.start(1)])) % 2:
+                continue
+            ref = token[1].rstrip(""".,;:!?)]}"'""").replace(r"\ ", " ")
+            if not ref or "\0" in ref:
+                continue
+            target = Path.home() / ref[2:] if ref.startswith("~/") else native.parent / ref
+            try:
+                if managed.samefile(os.path.abspath(target)):
+                    return True
+            except OSError:
+                continue
+    return False
+
+
 def _check_agent_rules() -> list[Check]:
     # Bootstrap installs the managed rules on every host. OMP keeps one user context file,
     # and a non-empty ~/.omp/agent/AGENTS.md outranks ~/.agents/AGENTS.md unless it imports it.
     path = install_skills_mcps.AGENT_RULES_PATH
     native = cfg.OMP_AGENT_CONFIG_PATH.with_name("AGENTS.md")
     name = f"agent rules {_short(path)} loaded by OMP"
-    if not path.is_file():
-        return [Check(name, False, "missing", FIX_AGENT_RULES)]
-    if path.read_bytes() != install_skills_mcps.AGENT_RULES_SOURCE.read_bytes():
-        return [Check(name, False, "differs from the shipped rules", FIX_AGENT_RULES)]
-    text = native.read_text(encoding="utf-8") if native.is_file() else ""
-    if text and not any(f"@{ref}" in text for ref in ("~/.agents/AGENTS.md", path)):
-        return [Check(name, False, f"hidden by {_short(native)}", f"add @~/.agents/AGENTS.md to {_short(native)}")]
+    try:
+        if not path.is_file():
+            return [Check(name, False, "missing", FIX_AGENT_RULES)]
+        if path.read_bytes() != install_skills_mcps.AGENT_RULES_SOURCE.read_bytes():
+            return [Check(name, False, "differs from the shipped rules", FIX_AGENT_RULES)]
+    except OSError:
+        return [Check(name, False, "could not read the managed rules", FIX_AGENT_RULES)]
+    try:
+        if native.is_file() and not native.samefile(path):
+            text = native.read_bytes().decode("utf-8")
+            if text and not _imports_rules(text, native, path):
+                return [Check(name, False, f"hidden by {_short(native)}", f"add @~/.agents/AGENTS.md to {_short(native)}")]
+    except (OSError, UnicodeError):
+        return [Check(name, False, f"could not read {_short(native)}", f"review {_short(native)}")]
     return [Check(name, True, "current")]
 
 
 def _check_skills() -> list[Check]:
-    # Curated skills are opt-in per skill: the installed set is the selection, so none
-    # is required here. agentic-skill-drift checks the installed ones.
-    stale = [*cfg.excluded_descriptors(), *cfg.retired_descriptors(cfg.OMP_SKILL_ROOTS)]
+    native = (cfg.OMP_SKILL_ROOTS[0],)
+    stale = [
+        *cfg.excluded_descriptors((*native, cfg.CANONICAL_SKILL_ROOT)),
+        *cfg.retired_descriptors(native),
+    ]
     copies = cfg.omp_store_copies()
     return [
         Check(
@@ -218,7 +227,7 @@ def _check_skills() -> list[Check]:
             "no OMP copies of store skills",
             not copies,
             ", ".join(map(str, copies)) if copies else "clean",
-            f"{FIX_CONFIGURE}; review any copy it keeps manually",
+            "check store discovery, then compare and move unwanted native copies aside (README: Refresh skills on an existing OMP host)",
         ),
     ]
 
@@ -296,9 +305,8 @@ def run_checks() -> list[Check]:
         _check_binary("omp", fix=FIX_BOOTSTRAP, mandatory=True),
         _check_binary("codebase-memory-mcp", fix=FIX_CODEBASE_MEMORY, mandatory=True),
     ]
-    for path in cfg.OMP_MCP_PATHS:
-        checks.extend(_check_omp_mcp(path))
-    checks.extend(_check_claude_import())
+    # OMP 19.3 loads neither the legacy Pi root nor other agents' user config.
+    checks.extend(_check_omp_mcp(cfg.OMP_MCP_PATHS[0]))
     checks.extend(_check_agent_config())
     checks.extend(_check_agent_rules())
     checks.extend(_check_skills())

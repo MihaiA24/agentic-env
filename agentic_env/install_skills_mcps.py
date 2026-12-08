@@ -9,8 +9,10 @@ import platform
 import re
 import shlex
 import shutil
+import stat
 import subprocess
 import sys
+from collections.abc import Iterable
 from pathlib import Path, PureWindowsPath
 from dataclasses import dataclass, field
 
@@ -56,6 +58,7 @@ AGENT_RULES_PATH = Path.home() / ".agents" / "AGENTS.md"
 # First line of every installed rules file; a file without it is the user's own.
 AGENT_RULES_HEADER = "<!-- Installed by agentic-env"
 _REMOTE_SOURCE_PATTERN = re.compile(r"^(?P<repo>[\w.-]+/[\w.-]+)(?:#(?P<ref>[^#]+))?$")
+_SKILL_AGENT_HOMES = {"claude": ("CLAUDE_CONFIG_DIR", ".claude"), "hermes": ("HERMES_HOME", ".hermes")}
 _MCP_LABELS = {
     "codebase-memory-mcp": "codebase-memory-mcp (project code graph, checksum-pinned binary)",
     "agentmemory": "agentmemory (Hermes memory provider, npm)",
@@ -119,6 +122,17 @@ class SkillManifest:
         if source.startswith("./"):
             return str((self.config_path.parent / source[2:]).resolve())
         return source
+
+    def profile(self, name: str) -> tuple[str, ...] | None:
+        name = name.strip()
+        if not name:
+            warn("Empty --skill-profile value")
+            return None
+        if name not in self.profiles:
+            warn(f"Unknown skill profile: {name}")
+            warn(f"Available: {', '.join(self.profiles)}")
+            return None
+        return self.profiles[name]
 
 
 @dataclass(frozen=True)
@@ -463,17 +477,9 @@ def _build_install_plan(
     elif pack_selection.selected:
         selected_skill_packs = list(pack_selection.selected)
     elif args.skill_profile:
-        profile_name = args.skill_profile.strip()
-        if not profile_name:
-            warn("Empty --skill-profile value")
-            return None
-
-        profile = manifest.profiles.get(profile_name)
+        profile = manifest.profile(args.skill_profile)
         if profile is None:
-            warn(f"Unknown skill profile: {profile_name}")
-            warn(f"Available: {', '.join(manifest.profiles)}")
             return None
-
         selected_skill_packs = list(profile)
     else:
         selected_skill_packs = []
@@ -789,16 +795,24 @@ def _install_skills(
         return _install_skill_directory(
             manifest, selection, destination, non_interactive=non_interactive
         )
+    try:
+        with skill_lock.managed_writes():
+            lock = skill_lock.load_lock()
+            collisions = _managed_collisions(selection, (), destination, lock)
+            batches, complete = _native_batches(selection, destination, collisions)
+            return (not batches or _install_native_skills(manifest, batches)) and complete
+    except (OSError, RuntimeError, skill_lock.InvalidLock) as exc:
+        warn(f"Managed skill installation refused: {exc}")
+        return False
 
+
+def _install_native_skills(manifest: SkillManifest, batches: list[_NativeBatch]) -> bool:
+    """Invoke the native writer after destination preflight, under the managed lock."""
     if not cmd_exists("skills") and not cmd_exists("npm"):
         warn("skills CLI requires npm or a global skills binary")
         return False
 
-    if not destination:
-        warn("No target agents selected for skill installation")
-        return False
-
-    for name, skills in selection.items():
+    for name, skills, destination in batches:
         if not _install_skill_package(manifest.source(name), skills, destination):
             warn(f"{manifest.packs[name].label}: installation failed")
             return False
@@ -966,16 +980,36 @@ def _user_agent_rules() -> bool:
 
 
 def _install_agent_rules() -> bool:
-    """Write the generic rules to the managed user-level context file. A file the
-    user wrote stays beside it as `AGENTS.md.agentic-env.bak`; replacing a managed
-    file takes no backup, so updates never overwrite the user's copy."""
-    content = AGENT_RULES_SOURCE.read_text(encoding="utf-8")
-    if AGENT_RULES_PATH.is_file() and AGENT_RULES_PATH.read_bytes() == content.encode("utf-8"):
-        ok(f"agent rules: already current at {AGENT_RULES_PATH}")
-        return True
-    if not write_atomic_text(
-        AGENT_RULES_PATH, content, dry_run=False, backup=_user_agent_rules()
-    ):
+    """Replace rules without ever replacing the first personal backup."""
+    try:
+        target = AGENT_RULES_PATH.resolve(strict=AGENT_RULES_PATH.is_symlink())
+        content = AGENT_RULES_SOURCE.read_text(encoding="utf-8")
+        try:
+            mode = target.lstat().st_mode
+        except FileNotFoundError:
+            original = None
+        else:
+            if not stat.S_ISREG(mode):
+                warn(f"{target}: refusing to replace rules that are not a regular file")
+                return False
+            original = target.read_bytes()
+        if original == content.encode("utf-8"):
+            ok(f"agent rules: already current at {AGENT_RULES_PATH}")
+            return True
+        if original is not None and not original.startswith(AGENT_RULES_HEADER.encode()):
+            backup = target.with_name(f"{target.name}.agentic-env.bak")
+            try:
+                with backup.open("xb") as stream:  # O_EXCL: never replaces an earlier backup
+                    stream.write(original)
+            except FileExistsError:
+                # A retry after a failed write finds its own backup: nothing personal is at risk.
+                if backup.is_symlink() or backup.read_bytes() != original:
+                    warn(f"{target}: kept your rules because the first backup already exists at {backup}")
+                    return False
+        if not write_atomic_text(target, content, dry_run=False, backup=False):
+            return False
+    except (OSError, RuntimeError) as exc:
+        warn(f"{AGENT_RULES_PATH}: could not install agent rules: {exc}")
         return False
     ok(f"agent rules: installed at {AGENT_RULES_PATH}")
     return True
@@ -1049,7 +1083,7 @@ def _pick_offered(manifest: SkillManifest, offer: list[str]) -> dict[str, list[s
             )
     picked: dict[str, list[str]] = {}
     for value in choose(
-        "Install skills this host does not have? Asked once: unchecked skills are not offered again",
+        "Install skills this host does not have? Unchecked skills are not offered again",
         rows,
     ):
         pack_name, _, skill = value.partition("/")
@@ -1070,16 +1104,135 @@ def _from_pack(manifest: SkillManifest, entry: dict) -> bool:
     )
 
 
-def _installed_paths(name: str) -> list[Path]:
-    """The canonical store and the agent roots this installer can target."""
+def _managed_roots(
+    agents: tuple[str, ...], *, include_defaults: bool = False,
+) -> dict[Path, set[str]]:
+    """Map the canonical store and selected global target roots to their agents."""
     home = Path.home().resolve()
-    roots = [skill_lock.CANONICAL_SKILL_ROOT]
-    for variable, default in (("CLAUDE_CONFIG_DIR", ".claude"), ("HERMES_HOME", ".hermes")):
-        roots.append(home / default / "skills")
-        if override := os.environ.get(variable, "").strip():
-            roots.append(Path(override) / "skills")
+    roots = {skill_lock.CANONICAL_SKILL_ROOT: set(agents)}
+    for agent, (variable, default) in _SKILL_AGENT_HOMES.items():
+        if agent in agents:
+            override = os.environ.get(variable, "").strip()
+            if include_defaults or not override:
+                roots.setdefault(home / default / "skills", set()).add(agent)
+            if override:
+                roots.setdefault(Path(os.path.abspath(override)) / "skills", set()).add(agent)
+    return roots
+
+
+def _skill_install_name(name: str) -> str:
+    # Match the native CLI's directory name, which can differ from the lock key.
+    return re.sub(r"[^a-z0-9._]+", "-", name.lower()).strip(".-")[:255] or "unnamed-skill"
+
+
+def _skill_match_key(name: str) -> str:
+    # Native selection can also match names that swap spaces/underscores for hyphens.
+    return re.sub(r"[-_]+", "-", _skill_install_name(name))
+
+
+def _managed_collisions(
+    selection: dict[str, list[str]], offer: tuple[str, ...] | list[str],
+    agents: tuple[str, ...], lock: skill_lock.SkillLock,
+) -> dict[str, set[str]]:
+    """Existing destinations whose ownership the native lock cannot establish."""
+    unrestricted = any(not names or "*" in names for names in selection.values())
+    wanted = {_skill_match_key(name) for names in selection.values() for name in names}
+    wanted.update(map(_skill_match_key, offer))
+    if not wanted and not unrestricted:
+        return {}
+    records = {
+        _skill_install_name(name): entry
+        for name, entry in lock.skills.items()
+        if isinstance(entry.get("source"), str) and entry["source"]
+    }
+    canonical = skill_lock.CANONICAL_SKILL_ROOT.resolve()
+    linked: set[Path] | None = None
+    collisions: dict[str, set[str]] = {}
+    for root, affected_agents in _managed_roots(agents).items():
+        try:
+            paths = list(root.iterdir())
+        except FileNotFoundError:
+            continue
+        canonical_root = root.resolve() == canonical
+        for path in paths:
+            if path.name.startswith("."):
+                continue
+            key = _skill_match_key(path.name)
+            if not unrestricted and key not in wanted:
+                continue
+            if entry := records.get(path.name):
+                if canonical_root:
+                    # A record alone is no proof: a single-target install records the skill
+                    # without writing the store. Refresh replaces a package the CLI wrote or links to.
+                    if skill_lock.matches_record(path, entry):
+                        continue
+                    if linked is None:
+                        linked = _store_links(canonical)
+                    if str(canonical / path.name) in linked:
+                        continue
+                elif path.is_symlink():
+                    target = canonical / path.name
+                    if not target.is_symlink() and os.path.realpath(path) == str(target):
+                        continue
+                elif skill_lock.matches_record(path, entry):
+                    continue
+            warn(f"{path}: kept existing skill because the native lock does not establish ownership of this destination")
+            collisions.setdefault(key, set()).update(affected_agents)
+    return collisions
+
+
+def _store_links(canonical: Path) -> set[str]:
+    """Where the agent roots' links resolve: a link into the store shows the CLI installed it."""
+    linked: set[str] = set()
+    for root in _managed_roots(_all_skill_agents(), include_defaults=True):
+        if os.path.realpath(root) == str(canonical):
+            continue
+        try:
+            entries = list(root.iterdir())
+        except OSError:
+            continue  # Unreadable: its links prove nothing, so store packages stay kept.
+        # realpath, unlike Path.resolve on 3.12, tolerates a link loop.
+        linked.update(os.path.realpath(entry) for entry in entries if entry.is_symlink())
+    return linked
+
+
+_NativeBatch = tuple[str, list[str], tuple[str, ...]]
+
+
+def _native_batches(
+    selection: dict[str, list[str]], agents: tuple[str, ...], collisions: dict[str, set[str]],
+) -> tuple[list[_NativeBatch], bool]:
+    """Install batches split by safe target, and whether no selected skill was skipped."""
+    if selection and not agents:
+        warn("No target agents selected for skill installation")
+        return [], False
+    batches: list[_NativeBatch] = []
+    complete = True
+    for pack, names in selection.items():
+        if not names or "*" in names:
+            # A wildcard may select an untracked collision; there is no roster to split.
+            if collisions:
+                warn(f"{pack}: skipped the whole pack because it may include a kept destination")
+                complete = False
+            else:
+                batches.append((pack, names, agents))
+            continue
+        by_target: dict[tuple[str, ...], list[str]] = {}
+        for name in names:
+            blocked = collisions.get(_skill_match_key(name), set())
+            targets = tuple(agent for agent in agents if agent not in blocked)
+            if not targets:
+                warn(f"{name}: skipped because every selected target keeps an existing skill")
+                complete = False
+                continue
+            by_target.setdefault(targets, []).append(name)
+        batches.extend((pack, names, targets) for targets, names in by_target.items())
+    return batches, complete
+
+
+def _installed_paths(name: str, roots: Iterable[Path]) -> list[Path]:
     paths = []
-    for root in dict.fromkeys(roots):
+    for root in roots:
         path = root / name
         try:
             path.lstat()
@@ -1108,12 +1261,14 @@ def _prune_dropped(manifest: SkillManifest, lock: skill_lock.SkillLock) -> tuple
     """Delete only a verified canonical folder and the known aliases into it."""
     removed: list[str] = []
     ok_all = True
+    roots = _managed_roots(_all_skill_agents(), include_defaults=True)
     for name in manifest.dropped:
         folder = skill_lock.CANONICAL_SKILL_ROOT / name
         entry = lock.skills.get(name)
         try:
-            paths = _installed_paths(name)
-            if not paths and entry is None:
+            paths = _installed_paths(name, roots)
+            omp_paths = _installed_paths(name, configure_agent_mcps.OMP_SKILL_ROOTS)
+            if not paths and not omp_paths and entry is None:
                 continue
             reason = None
             if entry is None:
@@ -1122,6 +1277,8 @@ def _prune_dropped(manifest: SkillManifest, lock: skill_lock.SkillLock) -> tuple
                 reason = f"source {entry.get('source')} does not match a curated pack"
             elif folder.parent.resolve() != folder.parent or not skill_lock.matches_record(folder, entry):
                 reason = f"cannot verify unchanged canonical folder {folder}"
+            elif any(path.parent.resolve() != folder.parent for path in omp_paths):
+                reason = "an independent copy or link is installed in an OMP/Pi skills root"
             elif (links := _managed_links(folder, paths)) is None:
                 reason = "an independent copy or link is installed"
             if reason is not None:
@@ -1144,40 +1301,53 @@ def _prune_dropped(manifest: SkillManifest, lock: skill_lock.SkillLock) -> tuple
     return ok_all, removed
 
 
-def _converge(manifest: SkillManifest, plan: SkillInstallPlan, prompt: bool) -> int:
-    """Bring this host up to date without asking anything twice (`--converge`)."""
-    try:
-        lock = skill_lock.load_lock()
-    except skill_lock.InvalidLock as exc:
-        warn(str(exc))
-        return 1
+def _converge_skills(manifest: SkillManifest, plan: SkillInstallPlan, prompt: bool) -> bool:
+    lock = skill_lock.load_lock()
+    assert isinstance(plan.destination, tuple)
     selection, offer = _converge_selection(manifest, plan.skill_packs, lock.skills, lock.offered)
-    asked = bool(offer) and prompt
-    if asked:
+    if offer:
+        # Offer a name while at least one of its targets is free.
+        kept = _managed_collisions({}, offer, plan.destination, lock)
+        free = set(plan.destination)
+        offer = [name for name in offer if free - kept.get(_skill_match_key(name), set())]
+    accepted: set[str] = set()
+    if offer and prompt:
         for pack, skills in _pick_offered(manifest, offer).items():
+            accepted.update(skills)
             selection.setdefault(pack, []).extend(skills)
     elif offer:
         skip(f"Not offered with --yes or without a terminal: {', '.join(offer)}")
 
-    ok_all = _update_skills_cli()
+    # Check the actual choices after the picker, which can be open for a while.
+    collisions = _managed_collisions(selection, (), plan.destination, lock)
+    batches, ok_all = _native_batches(selection, plan.destination, collisions)
+    ok_all = _update_skills_cli() and ok_all
     _summarize_selection(
         manifest, selection, plan.destination,
         plan.do_codebase, plan.do_agentmemory, plan.do_agent_rules,
     )
-    if selection:
-        ok_all = _install_skills(manifest, selection, plan.destination) and ok_all
-    else:
+    if batches:
+        ok_all = _install_native_skills(manifest, batches) and ok_all
+    elif not selection:
         skip("skill packs: no roster skill on this host")
     # Native installs may have changed the lock since we planned the selection.
-    try:
-        lock = skill_lock.load_lock()
-    except skill_lock.InvalidLock as exc:
-        warn(str(exc))
-        return 1
+    lock = skill_lock.load_lock()
     pruned, removed = _prune_dropped(manifest, lock)
     ok_all = pruned and ok_all
-    if removed or asked:
-        ok_all = lock.record_changes(removed=removed, offered=offer if asked else []) and ok_all
+    shown = [name for name in offer if name not in accepted or name in lock.skills] if prompt else []
+    if removed or shown:
+        ok_all = lock.record_changes(removed=removed, offered=shown) and ok_all
+    return ok_all
+
+
+def _converge(manifest: SkillManifest, plan: SkillInstallPlan, prompt: bool) -> int:
+    """Bring the host up to date, keeping declines and retrying uninstalled accepts."""
+    try:
+        with skill_lock.managed_writes():
+            ok_all = _converge_skills(manifest, plan, prompt)
+    except (OSError, RuntimeError, skill_lock.InvalidLock) as exc:
+        warn(f"Managed skill convergence refused: {exc}")
+        return 1
 
     if plan.do_codebase:
         # Pinned: reinstalls only below the reviewed version.
@@ -1269,9 +1439,9 @@ def _parse(argv: list[str]) -> argparse.Namespace:
         action="store_true",
         help=(
             "Bring this host up to date: refresh the roster skills it has (a host with "
-            "none takes --skill-profile), offer each missing roster skill once on a "
-            "terminal, remove dropped skills unchanged since install, update a global "
-            "skills CLI and the selected MCPs. agentic-bootstrap runs this."
+            "none takes --skill-profile), offer each missing roster skill on a terminal "
+            "until declined or installed, remove dropped skills unchanged since install, "
+            "update a global skills CLI and the selected MCPs. agentic-bootstrap runs this."
         ),
     )
     parser.add_argument("--yes", action="store_true", help="Assume defaults in prompts")
@@ -1338,8 +1508,7 @@ def main(argv: list[str] | None = None) -> int:
             do_agentmemory = "agentmemory" in selected_mcps
             question = f"Install the recommended agent rules to {AGENT_RULES_PATH}"
             if _user_agent_rules():
-                # The backup sits beside the symlink target, as `write_atomic_text` writes there.
-                question += f" (replaces your file; it is kept as {AGENT_RULES_PATH.resolve()}.agentic-env.bak)"
+                question += f" (replaces your file only if backed up to {AGENT_RULES_PATH.resolve()}.agentic-env.bak)"
             do_agent_rules = ask(question, default=True, non_interactive=False)
 
         if skill_selection or do_codebase or do_agentmemory or do_agent_rules:

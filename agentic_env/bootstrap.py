@@ -55,8 +55,8 @@ def _parse(argv: list[str] | None = None) -> argparse.Namespace:
             "Install or update the agent CLIs, skills and MCP tooling, wire them, then run\n"
             "the doctor. A new host gets every CLI and the --skill-profile packs; an\n"
             "existing host gets the latest CLIs, refreshes the roster skills it has, is\n"
-            "offered each missing roster skill once, and loses dropped skills nobody\n"
-            "edited. Update this package first: git pull && uv tool install --force ."
+            "offered each missing roster skill until declined or installed, and loses\n"
+            "dropped skills nobody edited. Update this package first: git pull && uv tool install --force ."
         )
     )
     parser.add_argument("--skip-install-agents", action="store_true", help="Skip the install-agents phase.")
@@ -183,6 +183,10 @@ def _bootstrap_plan(args: argparse.Namespace) -> list[BootstrapPhase] | None:
         for skill_agent in split_csv(args.skill_agent):
             skill_args.extend(["--skill-agent", skill_agent])
     else:
+        if not args.skip_install_skills:
+            manifest = install_skills_mcps.load_skill_manifest(install_skills_mcps.SKILL_PACK_CONFIG_PATH)
+            if manifest is None or manifest.profile(args.skill_profile) is None:
+                return None
         install_args = ["--all", "--update", "--yes"]
         skill_args = ["--converge", "--all-mcps", "--agent-rules", "--skill-profile", args.skill_profile]
         if args.yes:

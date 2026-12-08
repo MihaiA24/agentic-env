@@ -6,7 +6,6 @@ import argparse
 import hashlib
 import json
 import os
-import shutil
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -27,7 +26,7 @@ from .common import (
     warn,
     write_atomic_text,
 )
-from .skill_lock import CANONICAL_SKILL_ROOT, digest_tree
+from .skill_lock import CANONICAL_SKILL_ROOT
 from .stack_metadata import AGENTMEMORY_VERSION, CONFIGURE_AGENT_CHOICES
 
 
@@ -127,7 +126,7 @@ def _parse(argv: list[str]) -> argparse.Namespace:
     parser.add_argument(
         "--no-skills",
         action="store_true",
-        help="Do not add or remove global skill descriptors or OMP copies of store skills",
+        help="Do not add or remove global skill descriptors",
     )
     parser.add_argument(
         "--dry-run", action="store_true", help="Print actions without writing files"
@@ -138,12 +137,12 @@ def _parse(argv: list[str]) -> argparse.Namespace:
 
 def load_yaml_object(path: Path) -> dict[str, object] | None:
     """Parsed YAML mapping; ``{}`` when absent or empty, ``None`` (after a warning) when unusable."""
-    if not path.exists():
-        return {}
     try:
         value = yaml.safe_load(path.read_text(encoding="utf-8"))
-    except yaml.YAMLError as exc:
-        warn(f"{path}: malformed YAML config ({exc})")
+    except FileNotFoundError:
+        return {}
+    except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
+        warn(f"{path}: unreadable YAML config ({exc})")
         return None
     if value is None:
         return {}
@@ -358,10 +357,6 @@ OMP_EXCLUDED_SERVERS = {
 # OMP built-ins with no `mcpServers` entry; kept in `disabledServers` (0 calls, DECISIONS "Rejected").
 OMP_GATED_BUILTINS = ("node_repl",)
 
-# Excluded from OMP for lack of use, not for a conflict (DECISIONS §5): Claude Code keeps
-# its own entry, which `disabledServers` hides from OMP's claude-import.
-CLAUDE_IMPORT_ALLOWED = ("codebase-memory-mcp",)
-
 # Exact bytes written by older configurators, including the retired lean-ctx and ponytail bodies.
 _LEGACY_DESCRIPTOR_HASHES = {
     "codebase-memory-mcp": {
@@ -382,15 +377,13 @@ _LEGACY_DESCRIPTOR_HASHES = {
 RETIRED_DESCRIPTORS = ("ponytail",)
 
 
-def excluded_descriptors() -> list[Path]:
-    """Excluded descriptors in OMP-loaded roots, including unowned ones for diagnosis."""
-    paths = []
-    for root in dict.fromkeys((*OMP_SKILL_ROOTS, CANONICAL_SKILL_ROOT)):
-        for name in OMP_EXCLUDED_SERVERS:
-            path = root / name
-            if (path / "SKILL.md").is_file():
-                paths.append(path)
-    return paths
+def excluded_descriptors(roots: tuple[Path, ...]) -> list[Path]:
+    """Find excluded descriptors, including unowned ones for diagnosis."""
+    return [
+        path for root in dict.fromkeys(roots)
+        for name in OMP_EXCLUDED_SERVERS
+        if ((path := root / name) / "SKILL.md").is_file()
+    ]
 
 
 def _owned_descriptor(path: Path) -> bool:
@@ -442,7 +435,9 @@ def _remove_descriptors(paths: list[Path], *, dry_run: bool) -> bool:
 
 
 def remove_excluded_descriptors(*, dry_run: bool) -> bool:
-    return _remove_descriptors(excluded_descriptors(), dry_run=dry_run)
+    return _remove_descriptors(
+        excluded_descriptors((*OMP_SKILL_ROOTS, CANONICAL_SKILL_ROOT)), dry_run=dry_run
+    )
 
 
 def remove_retired_descriptors(agents: list[str], *, dry_run: bool) -> bool:
@@ -463,30 +458,10 @@ def omp_store_copies() -> list[Path]:
     return [
         path
         for path in entries
-        if (CANONICAL_SKILL_ROOT / path.name / "SKILL.md").is_file()
+        if (path / "SKILL.md").is_file()
+        and (CANONICAL_SKILL_ROOT / path.name / "SKILL.md").is_file()
         and os.path.realpath(path) != os.path.realpath(CANONICAL_SKILL_ROOT / path.name)
     ]
-
-
-def remove_omp_store_copies(*, dry_run: bool) -> bool:
-    """Delete copies identical to their store skill; keep and report the rest."""
-    ok_all = True
-    for path in omp_store_copies():
-        store = CANONICAL_SKILL_ROOT / path.name
-        try:
-            if path.is_symlink() or digest_tree(path) != digest_tree(store):
-                warn(f"{path}: kept; differs from {store} and outranks it in OMP. Review it manually")
-                continue
-            if dry_run:
-                skip(f"dry-run: would remove {path}")
-                continue
-            shutil.rmtree(path)
-        except OSError as exc:
-            warn(f"{path}: cannot remove this copy: {exc}")
-            ok_all = False
-            continue
-        ok(f"{path}: removed copy of {store}")
-    return ok_all
 
 
 def configure_omp(servers: list[McpServer], *, dry_run: bool) -> bool:
@@ -692,8 +667,7 @@ def main(argv: list[str] | None = None) -> int:
     install_matching_skills = not args.no_skills
     if not non_interactive and install_matching_skills:
         install_matching_skills = ask(
-            "Add missing global skill descriptors, remove obsolete agentic-env descriptors "
-            "and OMP copies of store skills",
+            "Add missing global skill descriptors and remove obsolete agentic-env descriptors",
             default=True,
             non_interactive=non_interactive,
         )
@@ -709,7 +683,8 @@ def main(argv: list[str] | None = None) -> int:
         ok_all = converge_omp_agent_config(dry_run=args.dry_run) and ok_all
         if install_matching_skills:
             ok_all = remove_excluded_descriptors(dry_run=args.dry_run) and ok_all
-            ok_all = remove_omp_store_copies(dry_run=args.dry_run) and ok_all
+            for path in omp_store_copies():
+                warn(f"{path}: kept; check which copy OMP loads before moving it aside")
     if install_matching_skills:
         ok_all = remove_retired_descriptors(agents, dry_run=args.dry_run) and ok_all
         ok_all = install_skills(agents, server_names, dry_run=args.dry_run) and ok_all

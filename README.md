@@ -334,6 +334,14 @@ For live CLI behavior proof, use the project-local [verify-agentic-env skill](.a
 
 The full suite requires Git. Its commit-pin regression uses local repositories and Git URL rewriting with network transports disabled; that check needs no GitHub access.
 
+To measure whether the [agent rules file](agentic_env/rules/AGENTS.md) changes what an OMP agent does, run the eval by hand:
+
+```bash
+python3 evals/agent_rules.py [--model SEL] [--runs 3] [--output DIR]
+```
+
+It calls real models through `omp`, with approval set to yolo, inside throwaway Git repositories. One pass is six scenarios, each with the file and without it, three runs each: about 36 runs, each capped by `--max-cost`. Transcripts and `summary.json`, with the verdict, go to `--output`, or to a new temporary directory that the script prints. It is not part of the local gate. [Agent rules](DECISIONS_AI_TOOLING.md) in the decisions file records what the verdict decides.
+
 To run the portable copier checks without installing dependencies, from `agentic-env`:
 
 ```powershell

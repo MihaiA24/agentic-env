@@ -69,8 +69,8 @@ class StackMetadataTests(unittest.TestCase):
             configure_agent_mcps.AGENT_CHOICES == stack_metadata.CONFIGURE_AGENT_CHOICES
         )
 
-    def test_update_forces_latest_agents_but_keeps_hermes_pinned(self) -> None:
-        for argv, force in ((["--all", "--yes"], False), (["--all", "--update", "--yes"], True)):
+    def test_update_reaches_latest_agents_but_keeps_hermes_pinned(self) -> None:
+        for argv, update in ((["--all", "--yes"], False), (["--all", "--update", "--yes"], True)):
             with (
                 patch("agentic_env.install_agents._validate_remote_contract", return_value=True),
                 patch("agentic_env.install_agents._install_hermes", return_value=True) as hermes,
@@ -81,7 +81,7 @@ class StackMetadataTests(unittest.TestCase):
                 assert install_agents.main(argv) == 0
             hermes.assert_called_once_with(True)
             for install in (omp, codex, claude):
-                install.assert_called_once_with(True, force=force)
+                install.assert_called_once_with(True, update=update)
 
     def test_agent_installers_fetch_latest_except_pinned_hermes(self) -> None:
         for checkout_exists, branch in (

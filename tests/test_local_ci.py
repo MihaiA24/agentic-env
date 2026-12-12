@@ -3,14 +3,15 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
-import shlex
-import tempfile
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
+from typing import Any
 
 SCRIPT = Path(__file__).resolve().parents[1] / "local-ci.sh"
 
@@ -23,16 +24,32 @@ class LocalCiAttestationTests(unittest.TestCase):
             def commit(message: str) -> None:
                 for args in (["add", "."], ["commit", "-qm", message]):
                     subprocess.run(
-                        ["git", "-C", str(repo), "-c", "user.name=Local CI Test",
-                         "-c", "user.email=local-ci@example.invalid", "-c", "commit.gpgsign=false",
-                         "-c", "core.hooksPath=/dev/null", *args],
-                        check=True, capture_output=True, timeout=10,
+                        [
+                            "git",
+                            "-C",
+                            str(repo),
+                            "-c",
+                            "user.name=Local CI Test",
+                            "-c",
+                            "user.email=local-ci@example.invalid",
+                            "-c",
+                            "commit.gpgsign=false",
+                            "-c",
+                            "core.hooksPath=/dev/null",
+                            *args,
+                        ],
+                        check=True,
+                        capture_output=True,
+                        timeout=10,
                     )
 
             def verify(ref: str = "HEAD") -> subprocess.CompletedProcess[str]:
                 return subprocess.run(
                     ["/bin/sh", str(repo / SCRIPT.name), "--verify", ref],
-                    capture_output=True, text=True, timeout=10,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                    timeout=10,
                 )
 
             subprocess.run(["git", "init", "-q", str(repo)], check=True, timeout=10)
@@ -52,7 +69,6 @@ class LocalCiAttestationTests(unittest.TestCase):
             commit("unchecked change")
             self.assertEqual(verify().returncode, 1)
             self.assertEqual(verify("HEAD~1").returncode, 0)
-
 
 
 _GATE_COMMAND = """\
@@ -84,9 +100,11 @@ elif name == "uv":
     cache = Path(os.environ["UV_CACHE_DIR"])
     cache.mkdir(parents=True, exist_ok=True)
     (cache / "download").write_text("cached dependency")
-    record("unit", cache=str(cache), python_cache=os.environ["UV_PYTHON_CACHE_DIR"],
+    record(args[2], cache=str(cache), python_cache=os.environ["UV_PYTHON_CACHE_DIR"],
            environment=os.environ["UV_PROJECT_ENVIRONMENT"], cwd=os.getcwd())
-    if os.environ.get("FAKE_GATE_PAUSE_UNIT") == "1":
+    if args[2] == os.environ.get("FAKE_GATE_FAIL_CHECK"):
+        sys.exit(7)
+    if args[2] == "pytest" and os.environ.get("FAKE_GATE_PAUSE_UNIT") == "1":
         (state / "unit-paused").touch()
         deadline = time.monotonic() + 10
         while not (state / "release-unit").exists():
@@ -198,9 +216,10 @@ class LocalCiGateTests(unittest.TestCase):
         helper = SCRIPT.with_name("acceptance-cache.sh")
         shutil.copyfile(helper, self.repo / helper.name)
         shutil.copyfile(SCRIPT.with_name(".gitignore"), self.repo / ".gitignore")
+        shutil.copyfile(SCRIPT.with_name("check.sh"), self.repo / "check.sh")
         shutil.copyfile(SCRIPT.with_name("docker-compose.yml"), self.repo / "docker-compose.yml")
         (self.repo / "clean-acceptance.sh").write_text(
-            f"exec {shlex.quote(str(self.bin / 'native-acceptance'))} \"$@\"\n", encoding="utf-8",
+            f'exec {shlex.quote(str(self.bin / "native-acceptance"))} "$@"\n', encoding="utf-8"
         )
         self.host = self.root / "host"
         self.host.mkdir()
@@ -227,13 +246,26 @@ class LocalCiGateTests(unittest.TestCase):
     def commit(self, message: str) -> None:
         for arguments in (["add", "."], ["commit", "-qm", message]):
             subprocess.run(
-                ["git", "-C", str(self.repo), "-c", "user.name=Local CI Test",
-                 "-c", "user.email=local-ci@example.invalid", "-c", "commit.gpgsign=false",
-                 "-c", "core.hooksPath=/dev/null", *arguments],
-                check=True, capture_output=True, timeout=10,
+                [
+                    "git",
+                    "-C",
+                    str(self.repo),
+                    "-c",
+                    "user.name=Local CI Test",
+                    "-c",
+                    "user.email=local-ci@example.invalid",
+                    "-c",
+                    "commit.gpgsign=false",
+                    "-c",
+                    "core.hooksPath=/dev/null",
+                    *arguments,
+                ],
+                check=True,
+                capture_output=True,
+                timeout=10,
             )
 
-    def events(self) -> list[dict]:
+    def events(self) -> list[dict[str, Any]]:
         return [json.loads(line) for line in (self.state / "events.jsonl").read_text().splitlines()]
 
     def test_concurrent_gates_own_resources_and_share_only_target_downloads(self) -> None:
@@ -245,12 +277,18 @@ class LocalCiGateTests(unittest.TestCase):
         for owner in ("first", "second"):
             process = subprocess.Popen(
                 ["/bin/sh", str(self.repo / SCRIPT.name)],
-                env={**self.environment, "FAKE_GATE_OWNER": owner, "FAKE_GATE_CONTAINERS": "4",
-                     "AGENTIC_CI_CACHE_ROOT": str(alias)},
-                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                env={
+                    **self.environment,
+                    "FAKE_GATE_OWNER": owner,
+                    "FAKE_GATE_CONTAINERS": "4",
+                    "AGENTIC_CI_CACHE_ROOT": str(alias),
+                },
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
             )
             commands.append(process)
-            self.addCleanup(lambda child=process: child.kill() if child.poll() is None else None)
+            self.addCleanup(process.kill)
         for process in commands:
             stdout, stderr = process.communicate(timeout=25)
             self.assertEqual(process.returncode, 0, stdout + stderr)
@@ -263,16 +301,18 @@ class LocalCiGateTests(unittest.TestCase):
         self.assertEqual(len({event["container"] for event in created}), 4)
         self.assertEqual({event["container"] for event in created}, {event["container"] for event in removed})
         self.assertTrue(all(event["owned"] for event in events if event["kind"] == "remove-attempt"))
-        self.assertEqual({event["project"] for event in events if event["kind"] == "down"},
-                         {event["project"] for event in created})
+        self.assertEqual(
+            {event["project"] for event in events if event["kind"] == "down"}, {event["project"] for event in created}
+        )
         first_removed = removed[0]
         foreign = {event["container"] for event in created if event["owner"] != first_removed["owner"]}
         self.assertTrue(foreign.intersection(first_removed["alive"]))
         for event in created:
             target = "arch-amd64" if event["service"] == "fresh-install-arch" else "debian-amd64"
             self.assertEqual(event["volume"], f"{cache / target}:/var/cache/agentic-env")
-            modes = [item["mode"] for item in events
-                     if item["kind"] == "exec" and item["container"] == event["container"]]
+            modes = [
+                item["mode"] for item in events if item["kind"] == "exec" and item["container"] == event["container"]
+            ]
             self.assertEqual(modes, ["fresh", "update", "checks"])
             for leaf in ("artifacts", "uv", "python-downloads", "npm/_cacache"):
                 self.assertEqual((cache / target / leaf).stat().st_mode & 0o7777, 0o1777)
@@ -280,19 +320,32 @@ class LocalCiGateTests(unittest.TestCase):
         self.assertEqual(len({event["home"] for event in native}), 2)
         self.assertEqual({event["cache"] for event in native}, {str(cache / "macos-arm64")})
         for owner in ("first", "second"):
-            self.assertEqual([event["mode"] for event in native if event["owner"] == owner],
-                             ["fresh", "update", "checks"])
-        units = [event for event in events if event["kind"] == "unit"]
+            self.assertEqual(
+                [event["mode"] for event in native if event["owner"] == owner], ["fresh", "update", "checks"]
+            )
+        units = [event for event in events if event["kind"] == "pytest"]
         self.assertEqual({event["cache"] for event in units}, {str(cache / "host-Darwin-arm64/uv")})
-        self.assertEqual({event["python_cache"] for event in units},
-                         {str(cache / "host-Darwin-arm64/python-downloads")})
+        self.assertEqual(
+            {event["python_cache"] for event in units}, {str(cache / "host-Darwin-arm64/python-downloads")}
+        )
         self.assertEqual(len({event["environment"] for event in units}), 2)
         for event in units:
             self.assertFalse(Path(event["cwd"]).exists())
             self.assertFalse(Path(event["environment"]).exists())
+        for owner in ("first", "second"):
+            checks = [
+                event
+                for event in events
+                if event["owner"] == owner and event["kind"] in {"ruff", "mypy", "vulture", "pytest"}
+            ]
+            self.assertEqual([event["kind"] for event in checks], ["ruff", "ruff", "mypy", "vulture", "pytest"])
+            for key in ("cache", "python_cache", "environment", "cwd"):
+                self.assertEqual({event[key] for event in checks}, {checks[-1][key]})
         self.assertEqual(list((self.state / "containers").iterdir()), [])
         self.assertEqual(list((self.state / "images").iterdir()), [])
-        self.assertTrue((self.repo / "local-ci.attestation").is_file())
+        self.assertIn(
+            "passed static pytest bun-hooks debian arch macos", (self.repo / "local-ci.attestation").read_text()
+        )
         self.assertTrue((cache / "host-Darwin-arm64/uv/download").is_file())
 
     def test_gate_for_older_commit_preserves_newer_attestation_and_keeps_evidence(self) -> None:
@@ -300,7 +353,9 @@ class LocalCiGateTests(unittest.TestCase):
         older = subprocess.Popen(
             command,
             env={**self.environment, "FAKE_GATE_OWNER": "older", "FAKE_GATE_PAUSE_UNIT": "1"},
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
         )
         self.addCleanup(lambda: older.kill() if older.poll() is None else None)
         deadline = time.monotonic() + 5
@@ -316,8 +371,12 @@ class LocalCiGateTests(unittest.TestCase):
         external.write_text("prior record\n", encoding="utf-8")
         attestation.symlink_to(external)
         newer = subprocess.run(
-            command, env={**self.environment, "FAKE_GATE_OWNER": "newer"},
-            capture_output=True, text=True, timeout=10,
+            command,
+            env={**self.environment, "FAKE_GATE_OWNER": "newer"},
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=10,
         )
         self.assertEqual(newer.returncode, 0, newer.stdout + newer.stderr)
         self.assertFalse(attestation.is_symlink())
@@ -329,19 +388,34 @@ class LocalCiGateTests(unittest.TestCase):
         self.assertEqual(older.returncode, 1, stdout + stderr)
         self.assertIn("HEAD changed", stderr)
         self.assertEqual(attestation.read_bytes(), published)
-        unit = next(event for event in self.events()
-                    if event["kind"] == "unit" and event["owner"] == "older")
+        unit = next(event for event in self.events() if event["kind"] == "pytest" and event["owner"] == "older")
         evidence = Path(unit["cwd"]).parent
         self.assertIn(str(evidence), stderr)
         self.assertNotEqual((evidence / attestation.name).read_bytes(), published)
         self.assertTrue((evidence / "debian.log").is_file())
         self.assertTrue((evidence / "arch.log").is_file())
 
+    def test_static_failure_stops_before_tests_and_attestation(self) -> None:
+        result = subprocess.run(
+            ["/bin/sh", str(self.repo / SCRIPT.name)],
+            env={**self.environment, "FAKE_GATE_FAIL_CHECK": "mypy"},
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=10,
+        )
+        self.assertEqual(result.returncode, 7, result.stdout + result.stderr)
+        self.assertEqual([event["kind"] for event in self.events()], ["ruff", "ruff", "mypy"])
+        self.assertFalse((self.repo / "local-ci.attestation").exists())
+
     def test_failed_leg_keeps_failure_and_default_external_cache(self) -> None:
         result = subprocess.run(
             ["/bin/sh", str(self.repo / SCRIPT.name)],
             env={**self.environment, "FAKE_GATE_FAIL_SERVICE": "fresh-install-arch"},
-            capture_output=True, text=True, timeout=25,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=25,
         )
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("Failed: arch", result.stderr)
@@ -353,8 +427,10 @@ class LocalCiGateTests(unittest.TestCase):
         self.assertEqual(list((self.state / "containers").iterdir()), [])
         self.assertEqual(list((self.state / "images").iterdir()), [])
         arch = next(event["container"] for event in created if event["service"] == "fresh-install-arch")
-        self.assertEqual([event["mode"] for event in events
-                          if event["kind"] == "exec" and event["container"] == arch], ["fresh", "update"])
+        self.assertEqual(
+            [event["mode"] for event in events if event["kind"] == "exec" and event["container"] == arch],
+            ["fresh", "update"],
+        )
         cache = self.root / "xdg-cache/agentic-env/local-ci"
         self.assertTrue((cache / "host-Darwin-arm64/uv/download").is_file())
         self.assertTrue((cache / "debian-amd64/artifacts").is_dir())
@@ -366,13 +442,23 @@ class LocalCiGateTests(unittest.TestCase):
         (unsafe / "debian-amd64").mkdir(parents=True)
         (unsafe / "debian-amd64/uv").symlink_to(self.repo, target_is_directory=True)
         disposable = self.root / "scratch/agentic-env-local-ci.previous/cache"
-        for cache in ("relative", "/", str(self.host), str(self.repo / "cache"),
-                      str(alias / "cache"), str(disposable), str(unsafe)):
+        for cache in (
+            "relative",
+            "/",
+            str(self.host),
+            str(self.repo / "cache"),
+            str(alias / "cache"),
+            str(disposable),
+            str(unsafe),
+        ):
             with self.subTest(cache=cache):
                 result = subprocess.run(
                     ["/bin/sh", str(self.repo / SCRIPT.name)],
                     env={**self.environment, "AGENTIC_CI_CACHE_ROOT": cache},
-                    capture_output=True, text=True, timeout=10,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                    timeout=10,
                 )
                 self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertFalse((self.state / "events.jsonl").exists())
@@ -380,8 +466,12 @@ class LocalCiGateTests(unittest.TestCase):
         self.assertFalse(disposable.exists())
 
     def test_derived_cache_paths_cannot_be_existing_worktrees(self) -> None:
-        for relative in ("debian-amd64", "arch-amd64/uv", "macos-arm64/npm/_cacache",
-                         "host-Darwin-arm64/python-downloads"):
+        for relative in (
+            "debian-amd64",
+            "arch-amd64/uv",
+            "macos-arm64/npm/_cacache",
+            "host-Darwin-arm64/python-downloads",
+        ):
             with self.subTest(relative=relative):
                 cache = self.root / f"cache-{relative.replace('/', '-')}"
                 checkout = cache / relative
@@ -392,7 +482,10 @@ class LocalCiGateTests(unittest.TestCase):
                 result = subprocess.run(
                     ["/bin/sh", str(self.repo / SCRIPT.name)],
                     env={**self.environment, "AGENTIC_CI_CACHE_ROOT": str(cache)},
-                    capture_output=True, text=True, timeout=10,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                    timeout=10,
                 )
                 self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertIn(str(checkout), result.stderr)

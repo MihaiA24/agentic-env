@@ -12,7 +12,8 @@ SKIPPED_DIRS = {"node_modules", "vendored"}
 
 def markdown_files() -> list[Path]:
     return [
-        path for path in sorted(ROOT.rglob("*.md"))
+        path
+        for path in sorted(ROOT.rglob("*.md"))
         if not any(part.startswith(".") or part in SKIPPED_DIRS for part in path.relative_to(ROOT).parts)
     ]
 

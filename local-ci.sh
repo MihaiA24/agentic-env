@@ -1,7 +1,7 @@
 #!/usr/bin/env sh
 # Local stand-in for the GitHub workflow, which runs only on manual dispatch since
 # 2026-10-25. Like the workflow it tests the committed HEAD, never uncommitted edits:
-# unit suites first, then Debian and Arch acceptance in containers, plus native macOS
+# static checks and unit suites first, then Debian and Arch acceptance in containers, plus native macOS
 # acceptance on an Apple Silicon Mac, in parallel. Runs on Linux or macOS with Docker.
 # On success it writes local-ci.attestation; commit that file with the change.
 #   ./local-ci.sh                 run every check, write the attestation
@@ -82,9 +82,10 @@ echo "Testing commit $sha (uncommitted changes are not part of it) in $work"
 
 # clean-acceptance.sh reads the revision from GITHUB_SHA: the export has no .git.
 export GITHUB_SHA="$sha" COMPOSE_PROJECT_NAME="$project" SKIP_INSTALL=0
-UV_CACHE_DIR="$host_uv" UV_PYTHON_CACHE_DIR="$host_cache/python-downloads" \
-  UV_PROJECT_ENVIRONMENT="$work/venv" uv run --frozen pytest -q -p no:cacheprovider \
-  tests .agents/skills/verify-agentic-env/test_smoke.py
+export UV_CACHE_DIR="$host_uv" UV_PYTHON_CACHE_DIR="$host_cache/python-downloads" \
+  UV_PROJECT_ENVIRONMENT="$work/venv"
+sh ./check.sh
+uv run --frozen pytest -q -p no:cacheprovider tests .agents/skills/verify-agentic-env/test_smoke.py
 bun test omp/hooks/
 
 linux_leg() {  # service target [compose flags]: one container through all three passes
@@ -146,7 +147,7 @@ docker image rm "$COMPOSE_PROJECT_NAME-debian-amd64" "$COMPOSE_PROJECT_NAME-arch
 [ -z "$failed" ] || { echo "Failed:$failed. Logs kept in $work" >&2; exit 1; }
 
 cd "$ROOT"
-printf 'tree %s\ncommit %s\ndate %s\nhost %s\npassed pytest bun-hooks %s\n' \
+printf 'tree %s\ncommit %s\ndate %s\nhost %s\npassed static pytest bun-hooks %s\n' \
   "$(tree_hash "$sha")" "$sha" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$host" "$legs" >"$work/$ATTESTATION"
 # Publish only for the tested tree, so an older run never replaces a newer record.
 if ! git diff --quiet --no-ext-diff --ignore-submodules=none "$sha" HEAD -- . ":(top,exclude)$ATTESTATION"; then

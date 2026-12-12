@@ -1,12 +1,12 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 import shutil
 import subprocess
 import tempfile
 import unittest
-
+from pathlib import Path
+from typing import cast
 
 TEMPLATE = Path(__file__).resolve().parents[1] / "agentic_env/vendored/mattpocock/skills/wizard/template.sh"
 KEEP_TOKEN = (
@@ -28,13 +28,21 @@ def wizard_library() -> str:
 
 def parse_env(path: Path) -> dict[str, str]:
     parsed = subprocess.run(
-        ["node", "-e", "const fs = require('node:fs'); "
-         "const {parseEnv} = require('node:util'); "
-         "console.log(JSON.stringify(parseEnv(fs.readFileSync(process.argv[1], 'utf8'))));",
-         str(path)],
-        capture_output=True, text=True, check=True,
+        [
+            "node",
+            "-e",
+            (
+                "const fs = require('node:fs'); "
+                "const {parseEnv} = require('node:util'); "
+                "console.log(JSON.stringify(parseEnv(fs.readFileSync(process.argv[1], 'utf8'))));"
+            ),
+            str(path),
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
     )
-    return json.loads(parsed.stdout)
+    return cast("dict[str, str]", json.loads(parsed.stdout))
 
 
 @unittest.skipUnless(shutil.which("bash") and shutil.which("node"), "requires Bash and Node.js")
@@ -53,18 +61,15 @@ class WizardTests(unittest.TestCase):
                 + 'printf "%s" "$WIZARD_TOKEN" > "$ENV_FILE.kept"\n'
                 + 'write_env WIZARD_TOKEN "$WIZARD_TOKEN"\n'
             )
-            for value in (
-                "demo's-token",
-                '  say "hello" # $HOME =  ',
-                r"C:\new\raw",
-                r"it's $HOME\path # token",
-                "",
-            ):
+            for value in ("demo's-token", '  say "hello" # $HOME =  ', r"C:\new\raw", r"it's $HOME\path # token", ""):
                 with self.subTest(value=value):
                     env_file = root / ".env"
                     result = subprocess.run(
                         ["bash", str(wizard), str(env_file), value],
-                        input="\n", capture_output=True, text=True,
+                        input="\n",
+                        capture_output=True,
+                        text=True,
+                        check=False,
                     )
                     self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertEqual((root / ".env.kept").read_text(), value)
@@ -83,8 +88,7 @@ class WizardTests(unittest.TestCase):
             for value in ("both ' and \" quotes", "two\nlines", "carriage\rreturn", r"it's \new"):
                 with self.subTest(value=value):
                     result = subprocess.run(
-                        ["bash", str(wizard), str(env_file), value],
-                        capture_output=True, text=True,
+                        ["bash", str(wizard), str(env_file), value], capture_output=True, text=True, check=False
                     )
                     self.assertNotEqual(result.returncode, 0)
                     self.assertEqual(env_file.read_text(), original)
@@ -109,7 +113,10 @@ class WizardTests(unittest.TestCase):
                         self.assertEqual(parse_env(env_file)["WIZARD_TOKEN"], value)
                         result = subprocess.run(
                             ["bash", str(wizard), str(env_file), prompt],
-                            input="\n", capture_output=True, text=True,
+                            input="\n",
+                            capture_output=True,
+                            text=True,
+                            check=False,
                         )
                         self.assertEqual(result.returncode, 0, result.stderr)
                         self.assertEqual((root / ".env.kept").read_text(), value)
@@ -128,7 +135,10 @@ class WizardTests(unittest.TestCase):
                         env_file.write_text(original)
                         result = subprocess.run(
                             ["bash", str(wizard), str(env_file), prompt],
-                            input="\n", capture_output=True, text=True,
+                            input="\n",
+                            capture_output=True,
+                            text=True,
+                            check=False,
                         )
                         self.assertNotEqual(result.returncode, 0)
                         self.assertIn("WIZARD_TOKEN", result.stderr)

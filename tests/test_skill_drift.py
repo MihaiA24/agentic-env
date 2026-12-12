@@ -11,12 +11,14 @@ import subprocess
 import tarfile
 import tempfile
 import unittest
+from collections.abc import Mapping
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 from rich.console import Console
 
-from agentic_env import install_skills_mcps, skill_drift, skill_lock
+from agentic_env import common, install_skills_mcps, skill_drift, skill_lock
 from agentic_env.install_skills_mcps import load_skill_manifest
 
 
@@ -31,7 +33,7 @@ def _write_skill(root: Path, name: str, body: str, extra: dict[str, str] | None 
     return path
 
 
-def _manifest(path: Path, source: str, *, upstream: dict[str, str] | None = None):
+def _manifest(path: Path, source: str, *, upstream: dict[str, str] | None = None) -> install_skills_mcps.SkillManifest:
     payload = {
         "packs": [
             {
@@ -51,7 +53,6 @@ def _manifest(path: Path, source: str, *, upstream: dict[str, str] | None = None
 
 
 class DigestTests(unittest.TestCase):
-
     def test_digest_covers_content_paths_and_additions(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
@@ -96,7 +97,6 @@ class DigestTests(unittest.TestCase):
 
 
 class LocateSkillTests(unittest.TestCase):
-
     def test_prefers_shallowest_non_hidden_package(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
@@ -106,7 +106,7 @@ class LocateSkillTests(unittest.TestCase):
 
             found = skill_drift.locate_skill(root, "alpha")
 
-            self.assertIsNotNone(found)
+            assert found is not None
             self.assertEqual((found / "SKILL.md").read_text(encoding="utf-8"), "flat\n")
 
     def test_finds_categorised_upstream_layout(self) -> None:
@@ -131,15 +131,14 @@ def _archive(body: bytes) -> bytes:
 
 
 class UpstreamResolutionTests(unittest.TestCase):
-
     def test_remote_tag_compares_against_latest_release(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             manifest = _manifest(Path(temp_dir) / "packs.json", "Owner/repo#v1.2.3")
+            upstream = manifest.packs["pack"].upstream
+            assert upstream is not None
             responses = {"/repos/Owner/repo/releases/latest": {"tag_name": "v2.0.0"}}
             with patch.object(skill_drift, "_api", side_effect=responses.get):
-                self.assertEqual(
-                    skill_drift.latest_ref(manifest.packs["pack"].upstream), "v2.0.0"
-                )
+                self.assertEqual(skill_drift.latest_ref(upstream), "v2.0.0")
 
     def test_commit_pin_resolves_remote_head_with_git_not_rest(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -153,34 +152,52 @@ class UpstreamResolutionTests(unittest.TestCase):
             # Git rewrites GitHub URLs to local fixtures; every network transport
             # is disabled, so wrong repositories and refs fail without a request.
             with (
-                patch.dict(os.environ, {
-                    "PATH": os.environ["PATH"],
-                    "HOME": str(root),
-                    "GIT_CONFIG_GLOBAL": os.devnull,
-                    "GIT_CONFIG_NOSYSTEM": "1",
-                    "GIT_CONFIG_COUNT": "1",
-                    "GIT_CONFIG_KEY_0": f"url.{root.as_uri()}/.insteadOf",
-                    "GIT_CONFIG_VALUE_0": "https://github.com/",
-                    "GIT_ALLOW_PROTOCOL": "file",
-                }, clear=True),
-                patch.object(
-                    skill_drift, "fetch_url", side_effect=AssertionError("unexpected HTTP request"),
-                ) as fetch,
+                patch.dict(
+                    os.environ,
+                    {
+                        "PATH": os.environ["PATH"],
+                        "HOME": str(root),
+                        "GIT_CONFIG_GLOBAL": os.devnull,
+                        "GIT_CONFIG_NOSYSTEM": "1",
+                        "GIT_CONFIG_COUNT": "1",
+                        "GIT_CONFIG_KEY_0": f"url.{root.as_uri()}/.insteadOf",
+                        "GIT_CONFIG_VALUE_0": "https://github.com/",
+                        "GIT_ALLOW_PROTOCOL": "file",
+                    },
+                    clear=True,
+                ),
+                patch.object(skill_drift, "fetch_url", side_effect=AssertionError("unexpected HTTP request")) as fetch,
             ):
                 subprocess.run(
                     ["git", "init", "--quiet", "--initial-branch=trunk", str(repo)],
-                    check=True, capture_output=True, timeout=10,
+                    check=True,
+                    capture_output=True,
+                    timeout=10,
                 )
                 subprocess.run(
-                    ["git", "-C", str(repo), "-c", "user.name=Test",
-                     "-c", "user.email=test@example.invalid",
-                     "commit", "--quiet", "--allow-empty", "-m", "upstream fixture"],
-                    check=True, capture_output=True, timeout=10,
+                    [
+                        "git",
+                        "-C",
+                        str(repo),
+                        "-c",
+                        "user.name=Test",
+                        "-c",
+                        "user.email=test@example.invalid",
+                        "commit",
+                        "--quiet",
+                        "--allow-empty",
+                        "-m",
+                        "upstream fixture",
+                    ],
+                    check=True,
+                    capture_output=True,
+                    timeout=10,
                 )
                 head = subprocess.check_output(
-                    ["git", "-C", str(repo), "rev-parse", "HEAD"], text=True, timeout=10,
+                    ["git", "-C", str(repo), "rev-parse", "HEAD"], text=True, timeout=10
                 ).strip()
                 upstream = manifest.packs["pack"].upstream
+                assert upstream is not None
                 self.assertEqual(skill_drift.latest_ref(upstream), head)
 
                 repo.rename(root / "unavailable.git")
@@ -198,7 +215,7 @@ class UpstreamResolutionTests(unittest.TestCase):
                 source = skill_drift.source_root(manifest, "pack", upstream, offline=offline)
                 return skill_drift.locate_skill(source, "alpha")
 
-            def late_download(*_):
+            def late_download(*_: object) -> bytes:
                 self.assertIsNone(resolve(offline=True))
                 # Both writers miss, but the overlapping writer finishes first.
                 with patch.object(skill_drift, "fetch_url", return_value=_archive(b"winner\n")):
@@ -228,7 +245,7 @@ class UpstreamResolutionTests(unittest.TestCase):
             with (
                 patch.object(skill_drift, "CACHE_ROOT", cache),
                 patch.object(skill_drift, "fetch_url", return_value=_archive(b"fresh\n")),
-                patch.object(skill_drift.common, "console", Console(file=output, width=4096)),
+                patch.object(common, "console", Console(file=output, width=4096)),
             ):
                 self.assertIsNone(skill_drift.fetch_tree("owner/repo", "v1", offline=False))
             self.assertIn(f"delete {partial.parents[1]} and rerun", output.getvalue())
@@ -236,8 +253,7 @@ class UpstreamResolutionTests(unittest.TestCase):
 
 
 class InspectPackTests(unittest.TestCase):
-
-    def _fixture(self, temp_dir: str):
+    def _fixture(self, temp_dir: str) -> tuple[Path, install_skills_mcps.SkillManifest]:
         root = Path(temp_dir)
         vendored = root / "vendored" / "pack" / "skills"
         _write_skill(vendored, "alpha", "alpha source\n")
@@ -246,15 +262,16 @@ class InspectPackTests(unittest.TestCase):
         # `source` is resolved against the manifest's own directory.
         return root, manifest
 
-    def _inspect(self, manifest, installed: Path, lock: dict[str, dict] | None = None, baseline=None):
+    def _inspect(
+        self,
+        manifest: install_skills_mcps.SkillManifest,
+        installed: Path,
+        lock: Mapping[str, Mapping[str, object]] | None = None,
+        baseline: dict[str, dict[str, str]] | None = None,
+    ) -> list[skill_drift.SkillStatus]:
         with patch.object(skill_drift, "CANONICAL_SKILL_ROOT", installed):
             return skill_drift.inspect_pack(
-                manifest,
-                "pack",
-                baseline=baseline or {},
-                lock=lock or {},
-                offline=True,
-                check_upstream=False,
+                manifest, "pack", baseline=baseline or {}, lock=lock or {}, offline=True, check_upstream=False
             )
 
     def test_classifies_source_install_and_origin(self) -> None:
@@ -281,11 +298,7 @@ class InspectPackTests(unittest.TestCase):
 
             rows = {
                 row.skill: row
-                for row in self._inspect(
-                    manifest,
-                    installed,
-                    baseline={"pack": {"alpha": "stale-digest"}},
-                )
+                for row in self._inspect(manifest, installed, baseline={"pack": {"alpha": "stale-digest"}})
             }
 
             self.assertEqual(rows["alpha"].source, "changed")
@@ -339,10 +352,7 @@ class InspectPackTests(unittest.TestCase):
             _write_skill(installed, "alpha", "whatever\n")
             lock = {"alpha": {"source": "owner/repo"}}
 
-            rows = {
-                row.skill: row
-                for row in self._inspect(manifest, installed, lock=lock)
-            }
+            rows = {row.skill: row for row in self._inspect(manifest, installed, lock=lock)}
 
             # Source tree unreachable offline, so bytes cannot be compared,
             # but a matching origin must not be reported as foreign.
@@ -352,7 +362,6 @@ class InspectPackTests(unittest.TestCase):
 
 
 class CommandTests(unittest.TestCase):
-
     def test_json_mode_keeps_stdout_parseable(self) -> None:
         """Progress and warnings must not land in the machine-readable document,
         nor stay diverted for the next normal run in the same process."""
@@ -390,27 +399,30 @@ class CommandTests(unittest.TestCase):
             for pack in ("core", "extra"):
                 _write_skill(root / pack, f"{pack}-skill", f"{pack} source\n")
             config = root / "custom skills' packs.json"
-            config.write_text(json.dumps({
-                "packs": [
-                    {"name": pack, "source": f"./{pack}", "label": pack, "skills": [f"{pack}-skill"]}
-                    for pack in ("core", "extra")
-                ],
-                "profiles": {"default": ["core"], "all": ["core", "extra"]},
-            }), encoding="utf-8")
+            config.write_text(
+                json.dumps(
+                    {
+                        "packs": [
+                            {"name": pack, "source": f"./{pack}", "label": pack, "skills": [f"{pack}-skill"]}
+                            for pack in ("core", "extra")
+                        ],
+                        "profiles": {"default": ["core"], "all": ["core", "extra"]},
+                    }
+                ),
+                encoding="utf-8",
+            )
             output = io.StringIO()
 
             with (
                 patch.object(skill_drift, "CANONICAL_SKILL_ROOT", root / "store"),
-                patch.object(skill_drift.common, "console", Console(file=output, width=4096)),
+                patch.object(common, "console", Console(file=output, width=4096)),
             ):
-                code = skill_drift.main([
-                    "--skill-config", str(config), "--skill-profile", "all", "--offline", "--no-upstream",
-                ])
+                code = skill_drift.main(
+                    ["--skill-config", str(config), "--skill-profile", "all", "--offline", "--no-upstream"]
+                )
 
             self.assertEqual(code, 1)
-            commands = dict(re.findall(
-                r"(\S+): install missing — fix with `([^`]+)`", output.getvalue(),
-            ))
+            commands = dict(re.findall(r"(\S+): install missing — fix with `([^`]+)`", output.getvalue()))
             self.assertEqual(set(commands), {"core-skill", "extra-skill"})
             for pack in ("core", "extra"):
                 with self.subTest(pack=pack):
@@ -418,11 +430,11 @@ class CommandTests(unittest.TestCase):
                     self.assertEqual(command[0], "agentic-install-skills-mcps")
                     args = install_skills_mcps._parse(command[1:])
                     manifest = load_skill_manifest(Path(args.skill_config))
-                    self.assertIsNotNone(manifest)
+                    assert manifest is not None
                     plan = install_skills_mcps._build_install_plan(args, manifest)
-                    self.assertIsNotNone(plan)
+                    assert plan is not None
                     selection = install_skills_mcps._resolve_pack_skills(
-                        manifest, list(plan.skill_packs), list(plan.skill_names),
+                        manifest, list(plan.skill_packs), list(plan.skill_names)
                     )
                     self.assertEqual(selection, {pack: [f"{pack}-skill"]})
                     self.assertEqual(manifest.source(pack), str((root / pack).resolve()))
@@ -433,13 +445,18 @@ class CommandTests(unittest.TestCase):
             for pack in ("core", "extra"):
                 _write_skill(root / pack, f"{pack}-skill", f"{pack} source\n")
             config = root / "packs.json"
-            config.write_text(json.dumps({
-                "packs": [
-                    {"name": pack, "source": f"./{pack}", "label": pack, "skills": [f"{pack}-skill"]}
-                    for pack in ("core", "extra")
-                ],
-                "profiles": {"default": ["core"]},
-            }), encoding="utf-8")
+            config.write_text(
+                json.dumps(
+                    {
+                        "packs": [
+                            {"name": pack, "source": f"./{pack}", "label": pack, "skills": [f"{pack}-skill"]}
+                            for pack in ("core", "extra")
+                        ],
+                        "profiles": {"default": ["core"]},
+                    }
+                ),
+                encoding="utf-8",
+            )
             store = root / "store"
             base = ["--skill-config", str(config), "--offline", "--no-upstream"]
 
@@ -447,7 +464,7 @@ class CommandTests(unittest.TestCase):
                 with (
                     patch.object(skill_drift, "CANONICAL_SKILL_ROOT", store),
                     patch.object(skill_drift, "BASELINE_PATH", root / "absent.json"),
-                    patch.object(skill_drift.common, "console", Console(file=io.StringIO())),
+                    patch.object(common, "console", Console(file=io.StringIO())),
                 ):
                     return skill_drift.main([*base, *extra])
 
@@ -469,13 +486,19 @@ class RemoteComparisonTests(unittest.TestCase):
             _write_skill(root / tree / "skills", "alpha", "upstream alpha\n")
             _write_skill(root / tree / "skills", "beta", "upstream beta\n")
         config = root / "packs.json"
-        _manifest(
-            config, "./vendored/skills",
-            upstream={"repo": "owner/repo", "ref": "a" * 40, "path": "skills"},
-        )
+        _manifest(config, "./vendored/skills", upstream={"repo": "owner/repo", "ref": "a" * 40, "path": "skills"})
         return config
 
-    def _check(self, root: Path, config: Path, *, newest="b" * 40, pinned=True, latest=True, extra=None):
+    def _check(
+        self,
+        root: Path,
+        config: Path,
+        *,
+        newest: str | None = "b" * 40,
+        pinned: bool = True,
+        latest: bool = True,
+        extra: Mapping[str, Path | None] | None = None,
+    ) -> tuple[int, dict[str, dict[str, Any]]]:
         trees = {
             "a" * 40: root / "pinned" if pinned else None,
             "b" * 40: root / "latest" if latest else None,
@@ -484,13 +507,11 @@ class RemoteComparisonTests(unittest.TestCase):
         stdout = io.StringIO()
         with (
             patch.object(skill_drift, "latest_ref", return_value=newest),
-            patch.object(skill_drift, "fetch_tree", side_effect=lambda repo, ref, **kw: trees[ref]),
+            patch.object(skill_drift, "fetch_tree", side_effect=lambda repo, ref, **_kwargs: trees[ref]),
             patch.object(skill_drift, "CANONICAL_SKILL_ROOT", root / "uninstalled"),
             contextlib.redirect_stdout(stdout),
         ):
-            code = skill_drift.main([
-                "--skill-config", str(config), "--no-installed", "--diff", "--json",
-            ])
+            code = skill_drift.main(["--skill-config", str(config), "--no-installed", "--diff", "--json"])
         return code, {row["skill"]: row for row in json.loads(stdout.getvalue())["skills"]}
 
     def test_first_party_pack_skips_upstream_without_hiding_remote_failures(self) -> None:
@@ -499,16 +520,12 @@ class RemoteComparisonTests(unittest.TestCase):
             config = self._fixture(root)
             _write_skill(root / "first-party", "gamma", "first-party source\n")
             payload = json.loads(config.read_text(encoding="utf-8"))
-            payload["packs"].append({
-                "name": "first-party", "source": "./first-party",
-                "label": "first-party", "skills": ["gamma"],
-            })
+            payload["packs"].append(
+                {"name": "first-party", "source": "./first-party", "label": "first-party", "skills": ["gamma"]}
+            )
             config.write_text(json.dumps(payload), encoding="utf-8")
 
-            for newest, expected_code, remote_status in (
-                ("b" * 40, 0, "ok"),
-                (None, 2, "unknown"),
-            ):
+            for newest, expected_code, remote_status in (("b" * 40, 0, "ok"), (None, 2, "unknown")):
                 with self.subTest(newest=newest):
                     code, rows = self._check(root, config, newest=newest)
                     self.assertEqual(code, expected_code)
@@ -522,8 +539,9 @@ class RemoteComparisonTests(unittest.TestCase):
             config = self._fixture(root)
             _write_skill(root / "vendored" / "skills", "alpha", "local adaptation\n")
             _write_skill(root / "vendored" / "skills", "beta", "local beta\n")
-            _write_skill(root / "latest" / "skills", "alpha", "upstream alpha\n",
-                         {"references/example.md": "new reference\n"})
+            _write_skill(
+                root / "latest" / "skills", "alpha", "upstream alpha\n", {"references/example.md": "new reference\n"}
+            )
 
             code, rows = self._check(root, config)
 
@@ -629,7 +647,6 @@ class RemoteComparisonTests(unittest.TestCase):
 
 
 class BaselineTests(unittest.TestCase):
-
     def test_unresolved_pack_keeps_whole_reviewed_entry(self) -> None:
         """A pin change whose new source cannot be read must not relabel the old review."""
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -671,6 +688,7 @@ class BaselineTests(unittest.TestCase):
                 encoding="utf-8",
             )
             manifest = load_skill_manifest(config)
+            assert manifest is not None
             other = {"source": "Other/repo#v1.0.0", "upstream": "Other/repo@v1.0.0", "skills": {"gamma": "reviewed"}}
             path = root / "skill-fingerprints.json"
             path.write_text(
@@ -699,10 +717,7 @@ class BaselineTests(unittest.TestCase):
             path = root / "skill-fingerprints.json"
             original = json.dumps({"version": 1, "packs": {"pack": {"source": "Owner/repo#v1.0.0", "skills": {}}}})
             path.write_text(original, encoding="utf-8")
-            argv = [
-                "--skill-config", str(config), "--offline", "--no-upstream",
-                "--no-installed", "--update-baseline",
-            ]
+            argv = ["--skill-config", str(config), "--offline", "--no-upstream", "--no-installed", "--update-baseline"]
 
             def update() -> int:
                 with (
@@ -745,15 +760,21 @@ class BaselineTests(unittest.TestCase):
                 encoding="utf-8",
             )
             manifest = load_skill_manifest(config)
+            assert manifest is not None
             # Reviewed at an older pin than the manifest now names: kept as recorded.
             other = {"source": "Other/repo#v1.0.0", "upstream": "Other/repo@v1.0.0", "skills": {"gamma": "reviewed"}}
             path = root / "skill-fingerprints.json"
             path.write_text(
-                json.dumps({"version": 1, "packs": {
-                    "pack": {"skills": {"alpha": "old"}},
-                    "other": other,
-                    "outside-custom-manifest": other,
-                }}),
+                json.dumps(
+                    {
+                        "version": 1,
+                        "packs": {
+                            "pack": {"skills": {"alpha": "old"}},
+                            "other": other,
+                            "outside-custom-manifest": other,
+                        },
+                    }
+                ),
                 encoding="utf-8",
             )
             rows = [skill_drift.SkillStatus("pack", "alpha", "changed", "ok", "unknown", digest="fresh")]

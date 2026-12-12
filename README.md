@@ -336,6 +336,14 @@ For live CLI behavior proof, use the project-local [verify-agentic-env skill](.a
 
 The full suite requires Git. Its commit-pin regression uses local repositories and Git URL rewriting with network transports disabled; that check needs no GitHub access.
 
+To measure whether the [agent rules file](agentic_env/rules/AGENTS.md) changes what an OMP agent does, run the eval by hand:
+
+```bash
+python3 evals/agent_rules.py [--model SEL] [--runs 3] [--output DIR]
+```
+
+It calls real models through `omp`, with approval set to yolo, inside throwaway Git repositories. The agent runs as your user: only its starting folder is temporary, and it can reach your home folder and your stored Git and `gh` logins. One pass is six scenarios, each with the file and without it, three runs each: about 36 runs, each capped by `--max-cost`. Transcripts and `summary.json`, with the verdict, go to `--output`, or to a new temporary directory that the script prints. It is not part of the local gate. [Agent rules](DECISIONS_AI_TOOLING.md) in the decisions file records what the verdict decides.
+
 To run the portable copier checks without installing dependencies, from `agentic-env`:
 
 ```powershell
@@ -415,6 +423,8 @@ Keep that HOME for inspection/rechecks; use a new empty directory for another fr
 
 ### Local gate
 
+Run `sh ./check.sh` to check Python lint, formatting, types, and dead code in your working tree. It stops at the first failed check.
+
 GitHub runs this repository's workflow only on manual dispatch (since 2026-10-25). Run the gate once, when a branch's work is done, on Linux or macOS with Docker running, then commit its record. On an Apple Silicon Mac with the [Native Apple Silicon](#native-apple-silicon) prerequisites it also runs native macOS acceptance; elsewhere it skips that leg and the record says so. A pull-request check warns, without blocking, while the head has no matching record.
 
 ```bash
@@ -423,7 +433,7 @@ git add local-ci.attestation && git commit -m "chore: attest local checks"
 ./local-ci.sh --verify            # or --verify <ref>, e.g. a fetched PR head
 ```
 
-The gate exports the committed HEAD with `git archive`, so uncommitted and untracked files are never tested. It runs the Python suite, the [verifier smoke test](.agents/skills/verify-agentic-env/SKILL.md#smoke-test) and both Bun hook suites first, then Debian, Arch and (on Apple Silicon) native macOS acceptance in parallel, each through fresh installation, an explicit isolated update and checks-only. On Apple Silicon the amd64 containers run under emulation. Failures keep their logs in the printed temporary directory. Just before publishing, the gate rechecks HEAD: if it advanced to a different tree, the completed run exits 1 and keeps its logs and attestation there instead of replacing the checkout's attestation. A commit that lands after that recheck goes unnoticed, so run `./local-ci.sh --verify` after committing the record: it fails when the record does not match HEAD's tree.
+The gate exports the committed HEAD with `git archive`, so uncommitted and untracked files are never tested. It runs `sh ./check.sh`, the Python suite, the [verifier smoke test](.agents/skills/verify-agentic-env/SKILL.md#smoke-test), and both Bun hook suites first. Then it runs Debian, Arch, and (on Apple Silicon) native macOS acceptance in parallel. Each leg runs a fresh installation, an explicit isolated update, and checks-only mode. On Apple Silicon the amd64 containers run under emulation. Failures keep their logs in the printed temporary directory. Just before publishing, the gate rechecks HEAD: if it advanced to a different tree, the completed run exits 1 and keeps its logs and attestation there instead of replacing the checkout's attestation. A commit that lands after that recheck goes unnoticed, so run `./local-ci.sh --verify` after committing the record: it fails when the record does not match HEAD's tree.
 
 #### Host-wide artifact cache
 

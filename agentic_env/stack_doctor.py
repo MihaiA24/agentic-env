@@ -22,6 +22,7 @@ from rich.table import Table
 from . import configure_agent_mcps as cfg
 from . import install_skills_mcps
 from .common import cmd_exists, cmd_version_at_least, console, load_json_object
+from .skill_lock import CANONICAL_SKILL_ROOT
 from .stack_metadata import STACK_VERSION_FLOORS
 
 SECONDARY_AGENTS = ("hermes", "claude", "codex", "agentmemory")
@@ -60,10 +61,7 @@ def _mcp_servers(path: Path) -> tuple[dict[str, object], list[object]] | None:
         return None
     servers = data.get("mcpServers")
     disabled = data.get("disabledServers")
-    return (
-        servers if isinstance(servers, dict) else {},
-        disabled if isinstance(disabled, list) else [],
-    )
+    return (servers if isinstance(servers, dict) else {}, disabled if isinstance(disabled, list) else [])
 
 
 def _interception_prose(servers: dict[str, object]) -> list[str]:
@@ -140,7 +138,9 @@ def _check_agent_config() -> list[Check]:
         Check(
             "config.yml stack contract",
             not missing,
-            ", ".join(missing) if missing else f"{len(cfg.OMP_AGENT_CONFIG_CONTRACT) + len(cfg.OMP_HOOK_FILES)} settings",
+            ", ".join(missing)
+            if missing
+            else f"{len(cfg.OMP_AGENT_CONFIG_CONTRACT) + len(cfg.OMP_HOOK_FILES)} settings",
             "merge DECISIONS_AI_TOOLING.md 'Live wiring' into ~/.omp/agent/config.yml",
         )
     ]
@@ -151,7 +151,11 @@ def _check_agent_config() -> list[Check]:
             detail = "not registered" if not paths else f"registered {len(paths)}x"
             checks.append(Check(f"hook {hook} once", False, detail, "edit extensions: in ~/.omp/agent/config.yml"))
         elif not paths[0].is_file():
-            checks.append(Check(f"hook {hook} once", False, f"{paths[0]} missing", "restore omp/hooks in the agentic-env checkout"))
+            checks.append(
+                Check(
+                    f"hook {hook} once", False, f"{paths[0]} missing", "restore omp/hooks in the agentic-env checkout"
+                )
+            )
         else:
             checks.append(Check(f"hook {hook} once", True, str(paths[0])))
     return checks
@@ -172,7 +176,7 @@ def _imports_rules(text: str, native: Path, managed: Path) -> bool:
         if fence:
             continue
         for token in re.finditer(r"(?:^|[ \t])@([./~A-Za-z0-9_-](?:\\ |[^\s])*)", line):
-            if len(re.findall(r"`+", line[:token.start(1)])) % 2:
+            if len(re.findall(r"`+", line[: token.start(1)])) % 2:
                 continue
             ref = token[1].rstrip(""".,;:!?)]}"'""").replace(r"\ ", " ")
             if not ref or "\0" in ref:
@@ -203,7 +207,9 @@ def _check_agent_rules() -> list[Check]:
         if native.is_file() and not native.samefile(path):
             text = native.read_bytes().decode("utf-8")
             if text and not _imports_rules(text, native, path):
-                return [Check(name, False, f"hidden by {_short(native)}", f"add @~/.agents/AGENTS.md to {_short(native)}")]
+                return [
+                    Check(name, False, f"hidden by {_short(native)}", f"add @~/.agents/AGENTS.md to {_short(native)}")
+                ]
     except (OSError, UnicodeError):
         return [Check(name, False, f"could not read {_short(native)}", f"review {_short(native)}")]
     return [Check(name, True, "current")]
@@ -211,10 +217,7 @@ def _check_agent_rules() -> list[Check]:
 
 def _check_skills() -> list[Check]:
     native = (cfg.OMP_SKILL_ROOTS[0],)
-    stale = [
-        *cfg.excluded_descriptors((*native, cfg.CANONICAL_SKILL_ROOT)),
-        *cfg.retired_descriptors(native),
-    ]
+    stale = [*cfg.excluded_descriptors((*native, CANONICAL_SKILL_ROOT)), *cfg.retired_descriptors(native)]
     copies = cfg.omp_store_copies()
     return [
         Check(
@@ -243,20 +246,29 @@ def _check_hermes() -> list[Check]:
     entries = data.get("mcp_servers")
     checks = []
     if entries is not None and not isinstance(entries, dict):
-        checks.append(Check(
-            "hermes mcp_servers", False, "must be an object",
-            f"fix mcp_servers in {label} by hand", mandatory=False,
-        ))
+        checks.append(
+            Check(
+                "hermes mcp_servers", False, "must be an object", f"fix mcp_servers in {label} by hand", mandatory=False
+            )
+        )
     else:
         for server in cfg.MCP_SERVERS.values():
             entry = f"mcp_servers.{server.name}"
-            present = isinstance(entries, dict) and server.name in entries
-            drift = cfg.mcp_entry_drift(entries[server.name], server) if present else "missing"
-            checks.append(Check(
-                f"hermes {entry}", not drift, drift or "configured",
-                f"fix {entry} in {label} by hand" if present and drift else FIX_CONFIGURE,
-                mandatory=False,
-            ))
+            if isinstance(entries, dict) and server.name in entries:
+                present = True
+                drift = cfg.mcp_entry_drift(entries[server.name], server)
+            else:
+                present = False
+                drift = "missing"
+            checks.append(
+                Check(
+                    f"hermes {entry}",
+                    not drift,
+                    drift or "configured",
+                    f"fix {entry} in {label} by hand" if present and drift else FIX_CONFIGURE,
+                    mandatory=False,
+                )
+            )
 
     memory = data.get("memory")
     for server in cfg.MCP_SERVERS.values():
@@ -264,19 +276,26 @@ def _check_hermes() -> list[Check]:
         if not want:
             continue
         if memory is not None and not isinstance(memory, dict):
-            checks.append(Check(
-                "hermes memory.provider", False, "memory must be an object",
-                f"fix memory in {label} by hand", mandatory=False,
-            ))
+            checks.append(
+                Check(
+                    "hermes memory.provider",
+                    False,
+                    "memory must be an object",
+                    f"fix memory in {label} by hand",
+                    mandatory=False,
+                )
+            )
             continue
         provider = memory.get("provider") if memory else None
-        checks.append(Check(
-            "hermes memory.provider",
-            provider == want,
-            want if provider == want else f"{provider!r}; expected {want!r}",
-            FIX_CONFIGURE if provider is None else f"fix memory.provider in {label} by hand",
-            mandatory=False,
-        ))
+        checks.append(
+            Check(
+                "hermes memory.provider",
+                provider == want,
+                want if provider == want else f"{provider!r}; expected {want!r}",
+                FIX_CONFIGURE if provider is None else f"fix memory.provider in {label} by hand",
+                mandatory=False,
+            )
+        )
     stale = isinstance(entries, dict) and "lean-ctx" in entries
     checks.append(
         Check(

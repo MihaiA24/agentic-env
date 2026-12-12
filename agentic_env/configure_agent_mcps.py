@@ -9,9 +9,10 @@ import os
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 
-import yaml
+import yaml  # type: ignore[import-untyped]  # PyYAML has no inline types.
 
 from .common import (
     Option,
@@ -47,9 +48,7 @@ class Skill:
 
 MCP_SERVERS: dict[str, McpServer] = {
     "codebase-memory-mcp": McpServer(
-        name="codebase-memory-mcp",
-        command="codebase-memory-mcp",
-        requires=("codebase-memory-mcp",),
+        name="codebase-memory-mcp", command="codebase-memory-mcp", requires=("codebase-memory-mcp",)
     ),
     "agentmemory": McpServer(
         name="agentmemory",
@@ -93,23 +92,15 @@ SKILLS = _load_builtin_skills()
 
 AGENT_CHOICES = CONFIGURE_AGENT_CHOICES
 _HOME = Path.home().resolve()
-OMP_MCP_PATHS = (
-    Path.home() / ".omp" / "agent" / "mcp.json",
-    Path.home() / ".pi" / "agent" / "mcp.json",
-)
+OMP_MCP_PATHS = (Path.home() / ".omp" / "agent" / "mcp.json", Path.home() / ".pi" / "agent" / "mcp.json")
 OMP_AGENT_CONFIG_PATH = Path.home() / ".omp" / "agent" / "config.yml"
-OMP_SKILL_ROOTS = (
-    _HOME / ".omp" / "agent" / "skills",
-    _HOME / ".pi" / "agent" / "skills",
-)
+OMP_SKILL_ROOTS = (_HOME / ".omp" / "agent" / "skills", _HOME / ".pi" / "agent" / "skills")
 HERMES_CONFIG_PATH = Path.home() / ".hermes" / "config.yaml"
 HERMES_SKILL_ROOT = Path.home() / ".hermes" / "skills"
 
 
 def _parse(argv: list[str]) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
-        description="Configure Hermes/OMP MCP servers and global skills"
-    )
+    parser = argparse.ArgumentParser(description="Configure Hermes/OMP MCP servers and global skills")
     parser.add_argument(
         "--server",
         action="append",
@@ -123,14 +114,8 @@ def _parse(argv: list[str]) -> argparse.Namespace:
         help="Agent to configure; repeatable. Default: interactive checkbox, or all with --yes.",
     )
     parser.add_argument("--yes", action="store_true", help="Select defaults without prompts")
-    parser.add_argument(
-        "--no-skills",
-        action="store_true",
-        help="Do not add or remove global skill descriptors",
-    )
-    parser.add_argument(
-        "--dry-run", action="store_true", help="Print actions without writing files"
-    )
+    parser.add_argument("--no-skills", action="store_true", help="Do not add or remove global skill descriptors")
+    parser.add_argument("--dry-run", action="store_true", help="Print actions without writing files")
     parser.add_argument("--verbose", action="store_true", help="Show full command output")
     return parser.parse_args(argv)
 
@@ -169,21 +154,20 @@ def _check_existing_mcp_entries(
     if entries is None:
         return None
     if not isinstance(entries, dict):
-        raise ValueError(f"`{key}` block must be an object; fix this file manually")
+        raise TypeError(f"`{key}` block must be an object; fix this file manually")
     for server in servers:
         if server.name in entries:
             drift = mcp_entry_drift(entries[server.name], server)
             if drift:
-                raise ValueError(
-                    f"{key}.{server.name}: {drift}; existing entry preserved; fix it manually"
-                )
+                raise ValueError(f"{key}.{server.name}: {drift}; existing entry preserved; fix it manually")
     return entries
 
 
 def add_hermes_servers(data: dict[str, object], servers: list[McpServer]) -> bool:
     """Add missing servers and the required memory provider in place; True when changed.
 
-    Raises ``ValueError`` for drifted entries or a conflicting provider, which are never rewritten."""
+    Raises ``ValueError`` for drifted entries or a conflicting provider, which are never rewritten, and ``TypeError``
+    for a malformed ``mcp_servers`` block."""
     mcp_servers = _check_existing_mcp_entries(data, "mcp_servers", servers)
     for server in servers:
         if not server.hermes_memory_provider:
@@ -232,10 +216,7 @@ def add_hermes_servers(data: dict[str, object], servers: list[McpServer]) -> boo
 
 
 def validate_hermes_config(
-    data: dict[str, object],
-    servers: list[McpServer],
-    *,
-    required_provider: str | None = None,
+    data: dict[str, object], servers: list[McpServer], *, required_provider: str | None = None
 ) -> bool:
     mcp_servers = data.get("mcp_servers")
     if not isinstance(mcp_servers, dict):
@@ -253,13 +234,7 @@ def validate_hermes_config(
     return isinstance(provider, str) and provider == required_provider
 
 
-def _merge_omp_mcp(
-    path: Path,
-    data: dict[str, object],
-    *,
-    remove: tuple[str, ...],
-    gate: tuple[str, ...],
-) -> bool:
+def _merge_omp_mcp(path: Path, data: dict[str, object], *, remove: tuple[str, ...], gate: tuple[str, ...]) -> bool:
     """Gate and drop names in parsed ``mcp.json`` data; True when changed.
 
     Raises ``ValueError`` for malformed blocks, which are never rewritten."""
@@ -276,14 +251,15 @@ def _merge_omp_mcp(
         data["mcpServers"] = mcp_servers
         changed = True
 
-    if gate and disabled is None:
-        disabled = []
-        data["disabledServers"] = disabled
-    for name in gate:
-        if name not in disabled:
-            disabled.append(name)
-            ok(f"{path}: {name} MCP gated off (disabledServers)")
-            changed = True
+    if gate:
+        if disabled is None:
+            disabled = []
+            data["disabledServers"] = disabled
+        for name in gate:
+            if name not in disabled:
+                disabled.append(name)
+                ok(f"{path}: {name} MCP gated off (disabledServers)")
+                changed = True
 
     for name in remove:
         if name in mcp_servers:
@@ -304,13 +280,13 @@ def _converge_config(
 ) -> bool:
     """Read, merge in place, validate, write only when changed, then re-read and validate.
 
-    ``merge`` raises ``ValueError`` on drift or malformed blocks; the file is then left untouched."""
+    ``merge`` raises ``TypeError`` or ``ValueError`` on drift or a malformed block; the file is then left untouched."""
     data = load(path)
     if data is None:
         return False
     try:
         changed = merge(data)
-    except ValueError as exc:
+    except (TypeError, ValueError) as exc:
         warn(f"{path}: {exc}")
         return False
     if not validate(data):
@@ -336,9 +312,7 @@ def configure_hermes(servers: list[McpServer], *, dry_run: bool) -> bool:
         HERMES_CONFIG_PATH,
         load=load_yaml_object,
         merge=lambda data: add_hermes_servers(data, servers),
-        validate=lambda data: validate_hermes_config(
-            data, servers, required_provider=required_provider
-        ),
+        validate=lambda data: validate_hermes_config(data, servers, required_provider=required_provider),
         render=lambda data: yaml.safe_dump(data, sort_keys=False, allow_unicode=True) if data else "",
         dry_run=dry_run,
     )
@@ -380,7 +354,8 @@ RETIRED_DESCRIPTORS = ("ponytail",)
 def excluded_descriptors(roots: tuple[Path, ...]) -> list[Path]:
     """Find excluded descriptors, including unowned ones for diagnosis."""
     return [
-        path for root in dict.fromkeys(roots)
+        path
+        for root in dict.fromkeys(roots)
         for name in OMP_EXCLUDED_SERVERS
         if ((path := root / name) / "SKILL.md").is_file()
     ]
@@ -396,7 +371,8 @@ def _owned_descriptor(path: Path) -> bool:
     content = descriptor.read_bytes()
     skill = SKILLS.get(path.name)
     return (
-        skill is not None and content == (skill.body.rstrip() + "\n").encode()
+        skill is not None
+        and content == (skill.body.rstrip() + "\n").encode()
         or hashlib.sha256(content).hexdigest() in _LEGACY_DESCRIPTOR_HASHES.get(path.name, ())
     )
 
@@ -435,9 +411,7 @@ def _remove_descriptors(paths: list[Path], *, dry_run: bool) -> bool:
 
 
 def remove_excluded_descriptors(*, dry_run: bool) -> bool:
-    return _remove_descriptors(
-        excluded_descriptors((*OMP_SKILL_ROOTS, CANONICAL_SKILL_ROOT)), dry_run=dry_run
-    )
+    return _remove_descriptors(excluded_descriptors((*OMP_SKILL_ROOTS, CANONICAL_SKILL_ROOT)), dry_run=dry_run)
 
 
 def remove_retired_descriptors(agents: list[str], *, dry_run: bool) -> bool:
@@ -473,14 +447,17 @@ def configure_omp(servers: list[McpServer], *, dry_run: bool) -> bool:
     gated = OMP_GATED_BUILTINS + excluded
     ok_all = True
     for path in OMP_MCP_PATHS:
-        ok_all = _converge_config(
-            path,
-            load=load_json_object,
-            merge=lambda data: _merge_omp_mcp(path, data, remove=excluded, gate=gated),
-            validate=lambda data: isinstance(data.get("mcpServers"), dict),
-            render=lambda data: json.dumps(data, indent=2) + "\n",
-            dry_run=dry_run,
-        ) and ok_all
+        ok_all = (
+            _converge_config(
+                path,
+                load=load_json_object,
+                merge=partial(_merge_omp_mcp, path, remove=excluded, gate=gated),
+                validate=lambda data: isinstance(data.get("mcpServers"), dict),
+                render=lambda data: json.dumps(data, indent=2) + "\n",
+                dry_run=dry_run,
+            )
+            and ok_all
+        )
     return ok_all
 
 
@@ -507,11 +484,12 @@ def _omp_agent_config_text(hooks_dir: Path) -> str:
     sections: dict[str, dict[str, object]] = {}
     for block, key, value in OMP_AGENT_CONFIG_CONTRACT:
         sections.setdefault(block, {})[key] = value
-    return yaml.safe_dump(
+    rendered: str = yaml.safe_dump(
         {**sections, "extensions": [str(hooks_dir / name) for name in OMP_HOOK_FILES]},
         sort_keys=False,
         allow_unicode=True,
     )
+    return rendered
 
 
 def omp_extension_paths(data: dict[str, object]) -> list[str]:
@@ -534,8 +512,7 @@ def omp_config_drift(data: dict[str, object]) -> list[str]:
             missing.append(f"{block}.{key}")
     hooks = omp_extension_paths(data)
     missing.extend(
-        f"extensions.{name}" for name in OMP_HOOK_FILES
-        if not any(entry.endswith(f"/{name}") for entry in hooks)
+        f"extensions.{name}" for name in OMP_HOOK_FILES if not any(entry.endswith(f"/{name}") for entry in hooks)
     )
     return missing
 
@@ -637,13 +614,7 @@ def warn_missing_commands(servers: list[McpServer]) -> None:
                 warn(f"{server.name}: required command '{command}' not found on PATH")
 
 
-def _select(
-    flag_values: list[str] | None,
-    choices: list[str],
-    prompt: str,
-    *,
-    non_interactive: bool,
-) -> list[str]:
+def _select(flag_values: list[str] | None, choices: list[str], prompt: str, *, non_interactive: bool) -> list[str]:
     """Flags win and `all` expands; otherwise prompt, or take everything with no terminal."""
     if flag_values is not None:
         return choices if "all" in flag_values else list(dict.fromkeys(flag_values))
@@ -657,12 +628,8 @@ def main(argv: list[str] | None = None) -> int:
     set_verbose(args.verbose)
     non_interactive = bool(args.yes) or not interactive()
 
-    server_names = _select(
-        args.server, list(MCP_SERVERS), "Select MCP servers", non_interactive=non_interactive
-    )
-    agents = _select(
-        args.agent, list(AGENT_CHOICES), "Select agents", non_interactive=non_interactive
-    )
+    server_names = _select(args.server, list(MCP_SERVERS), "Select MCP servers", non_interactive=non_interactive)
+    agents = _select(args.agent, list(AGENT_CHOICES), "Select agents", non_interactive=non_interactive)
 
     install_matching_skills = not args.no_skills
     if not non_interactive and install_matching_skills:

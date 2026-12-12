@@ -10,10 +10,11 @@ import hashlib
 import json
 import os
 import stat
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Mapping
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any, cast
 
 from .common import exclusive_file_lock, write_atomic_text
 
@@ -33,8 +34,7 @@ def digest_tree(root: Path | None) -> str | None:
         return None
     digest = hashlib.sha256()
     files = sorted(
-        (path for path in root.rglob("*") if path.is_file()),
-        key=lambda path: path.relative_to(root).as_posix(),
+        (path for path in root.rglob("*") if path.is_file()), key=lambda path: path.relative_to(root).as_posix()
     )
     for path in files:
         digest.update(path.relative_to(root).as_posix().encode())
@@ -73,11 +73,11 @@ class InvalidLock(ValueError):
 @dataclass
 class SkillLock:
     path: Path
-    _payload: dict
+    _payload: dict[str, Any]
 
     @property
-    def skills(self) -> dict[str, dict]:
-        return self._payload["skills"]
+    def skills(self) -> dict[str, dict[str, object]]:
+        return cast("dict[str, dict[str, object]]", self._payload["skills"])
 
     @property
     def offered(self) -> set[str]:
@@ -122,7 +122,7 @@ def load_lock() -> SkillLock:
     return SkillLock(path, payload)
 
 
-def matches_record(folder: Path, entry: dict) -> bool:
+def matches_record(folder: Path, entry: Mapping[str, object]) -> bool:
     """Whether `folder` still holds what the CLI installed. Local sources record a
     SHA-256 over the folder's files; GitHub sources record the Git tree id."""
     expected = entry.get("skillFolderHash")
@@ -189,7 +189,5 @@ def _tree_id(folder: Path) -> str | None:
             raise OSError(f"{entry.path}: unsupported file type in skill tree")
     if not entries:
         return None
-    body = b"".join(
-        b"%s %s\0%s" % (mode, name.removesuffix(b"/"), oid) for name, mode, oid in sorted(entries)
-    )
+    body = b"".join(b"%s %s\0%s" % (mode, name.removesuffix(b"/"), oid) for name, mode, oid in sorted(entries))
     return _git_object(b"tree", body).hex()

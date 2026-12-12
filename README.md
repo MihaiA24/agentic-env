@@ -205,7 +205,7 @@ There is no automatic merge, uninstall or rollback command for standalone copies
 
 #### Refresh skills on an existing OMP host
 
-Use this runbook when OMP already runs on the host. `agentic-bootstrap` converges the whole stack: agents, skills, MCP tooling, and configuration. Refreshing reinstalls each held roster skill from its pack and overwrites local edits to a store package that an agent links to, so review and preserve intentional edits first. Other edited copies are kept and reported. To refresh one, move it to a backup outside every folder the harness loads, and then rerun.
+Use this runbook when OMP already runs on the host. `agentic-bootstrap` converges the whole stack: agents, skills, MCP tooling, and configuration. Refreshing reinstalls each held roster skill from its pack and overwrites local edits to a store package that an agent links to, so review and preserve intentional edits first. Other edited copies are kept and reported. To refresh one, move it to a backup outside every folder the harness loads. Then rerun bootstrap.
 
 1. **Refresh the management CLI from the checkout.** This picks up the checkout's manifest, vendored adaptations and converge logic; bootstrap does not update itself.
 

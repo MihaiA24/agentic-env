@@ -633,19 +633,19 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--runs and --jobs must be at least 1")
     if not args.rules.is_file():
         parser.error(f"--rules is not a file: {args.rules}")
+    output: Path | None = args.output
+    if output is not None and output.exists() and (not output.is_dir() or any(output.iterdir())):
+        parser.error(f"--output must be a new or empty directory: {output}")
 
     omp = shutil.which(args.omp)
     if not omp:
         print(f"OMP CLI not found ({args.omp})", file=sys.stderr)
         return 3
     rules = args.rules.resolve()
-    output: Path | None = args.output
     if output is None:
         output = Path(tempfile.mkdtemp(prefix="agent-rules-"))
     else:
         output.mkdir(parents=True, exist_ok=True)
-        if any(output.iterdir()):
-            parser.error(f"--output must be a new or empty directory: {output}")
     scenarios = [BY_NAME[name] for name in args.scenarios] if args.scenarios else SCENARIOS
     cells = [
         (scenario, arm, model, index)

@@ -41,7 +41,9 @@ force-exclude = true
 
 [tool.ruff.per-file-target-version]
 # The verifier runs on the host's python3 before any project environment exists.
+# The gate runs its smoke test on Python 3.9 too.
 ".agents/skills/verify-agentic-env/verifier/*.py" = "py39"
+".agents/skills/verify-agentic-env/test_smoke.py" = "py39"
 
 [tool.ruff.format]
 skip-magic-trailing-comma = true

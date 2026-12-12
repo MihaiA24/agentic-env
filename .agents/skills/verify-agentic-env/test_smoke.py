@@ -2,10 +2,10 @@ from __future__ import annotations
 
 import json
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import sys
+from pathlib import Path
 
 
 def test_verifier_copies_skill_and_keeps_evidence(tmp_path: Path) -> None:
@@ -15,8 +15,9 @@ def test_verifier_copies_skill_and_keeps_evidence(tmp_path: Path) -> None:
     checkout.mkdir()
     for name in ("README.md", "pyproject.toml", "uv.lock"):
         shutil.copy2(source / name, checkout / name)
-    shutil.copytree(source / "agentic_env", checkout / "agentic_env",
-                    ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    shutil.copytree(
+        source / "agentic_env", checkout / "agentic_env", ignore=shutil.ignore_patterns("__pycache__", "*.pyc")
+    )
     driver = checkout / skill.relative_to(source) / "verifier/control.py"
     driver.parent.mkdir(parents=True)
     shutil.copy2(skill / "verifier/control.py", driver)
@@ -24,10 +25,12 @@ def test_verifier_copies_skill_and_keeps_evidence(tmp_path: Path) -> None:
     def control(*arguments: str, exit_code: int = 0) -> str:
         result = subprocess.run(
             [sys.executable, "-I", str(driver), "--timeout", "60", *arguments],
+            check=False,
             cwd=checkout,
-            env={"PATH": os.environ.get("PATH", os.defpath),
-                 "HOME": str(tmp_path), "TMPDIR": str(tmp_path)},
-            capture_output=True, text=True, timeout=75,
+            env={"PATH": os.environ.get("PATH", os.defpath), "HOME": str(tmp_path), "TMPDIR": str(tmp_path)},
+            capture_output=True,
+            text=True,
+            timeout=75,
         )
         assert result.returncode == exit_code, f"{result.args}\n{result.stdout}\n{result.stderr}"
         return result.stdout

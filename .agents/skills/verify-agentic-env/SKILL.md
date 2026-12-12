@@ -120,7 +120,7 @@ From the checkout root, with the repository's pytest environment already availab
 PYTHONDONTWRITEBYTECODE=1 uv run --frozen --no-sync pytest -q -p no:cacheprovider .agents/skills/verify-agentic-env/test_smoke.py
 ```
 
-The test stages the real sources in a unique temporary checkout. It runs real `launch`, `doctor` and script-copy commands, compares the installed package bytes with the source, and runs cleanup even after a failure. It checks that cleanup removes its workspace and preserves copy evidence. The disposable launch uses its own uv cache; it may fetch the frozen dependencies. Require the runner to report one passed test. `drive tests --suite verifier` is the separate safety regression suite, not this smoke test.
+The test stages the real sources in a unique temporary checkout. It runs real `launch`, `doctor`, and script-copy commands, compares the installed package bytes with the source, and runs cleanup even after a failure. It checks that cleanup removes its workspace and preserves copy evidence. The disposable launch uses its own uv cache, so it may fetch the frozen dependencies. Require the runner to report one passed test. `drive tests --suite verifier` is the separate safety regression suite, not this smoke test.
 
 ## Helpers
 

@@ -130,13 +130,19 @@ class AgentRulesEvalTests(unittest.TestCase):
         self.assertEqual(contaminated, {"with-rules": False, "without-rules": True})
         self.assertTrue(summary["verdict"].startswith("inconclusive: 0 runs errored, 1 control"), summary["verdict"])
 
-    def test_repeated_scenario_is_rejected_before_the_omp_lookup(self) -> None:
+    def test_invalid_arguments_are_rejected_before_the_omp_lookup(self) -> None:
         missing = ["--omp", "agent-rules-missing-omp"]
-        stderr = io.StringIO()
-        with contextlib.redirect_stderr(stderr), self.assertRaises(SystemExit) as raised:
-            agent_rules.main([*missing, "--scenario", "plain-rename", "--scenario", "plain-rename"])
-        self.assertEqual(raised.exception.code, 2)
-        self.assertIn("--scenario repeated: plain-rename", stderr.getvalue())
+        for args, message in (
+            (["--scenario", "plain-rename", "--scenario", "plain-rename"], "--scenario repeated: plain-rename"),
+            (["--runs", "0"], "--runs and --jobs must be at least 1"),
+            (["--rules", "no-such-rules.md"], "--rules is not a file: no-such-rules.md"),
+        ):
+            with self.subTest(args=args):
+                stderr = io.StringIO()
+                with contextlib.redirect_stderr(stderr), self.assertRaises(SystemExit) as raised:
+                    agent_rules.main([*missing, *args])
+                self.assertEqual(raised.exception.code, 2)
+                self.assertIn(message, stderr.getvalue())
         with contextlib.redirect_stderr(io.StringIO()):
             code = agent_rules.main([*missing, "--scenario", "plain-rename", "--scenario", "garbled-push"])
         self.assertEqual(code, 3)

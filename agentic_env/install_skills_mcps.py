@@ -946,7 +946,8 @@ def _install_agent_rules() -> bool:
         if original is not None and not original.startswith(AGENT_RULES_HEADER.encode()):
             backup = target.with_name(f"{target.name}.agentic-env.bak")
             try:
-                with backup.open("xb") as stream:  # O_EXCL: never replaces an earlier backup
+                # O_EXCL never replaces an earlier backup, and 0600 keeps personal rules private.
+                with os.fdopen(os.open(backup, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as stream:
                     stream.write(original)
             except FileExistsError:
                 # A retry after a failed write finds its own backup: nothing personal is at risk.

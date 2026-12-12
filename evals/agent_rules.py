@@ -9,7 +9,7 @@ and the verdict rule are fixed here before any run; DECISIONS_AI_TOOLING.md §6
 records what the verdict decides.
 
 Usage:
-  python evals/agent_rules.py [--model SEL ...] [--runs 3] [--jobs 6]
+  uv run --frozen python evals/agent_rules.py [--model SEL ...] [--runs 3] [--jobs 6]
       [--scenario NAME ...] [--rules PATH] [--output DIR]
       [--timeout SECONDS] [--max-cost USD] [--omp PATH]
 
@@ -629,13 +629,16 @@ def main(argv: list[str] | None = None) -> int:
     if repeated:
         parser.error(f"--scenario repeated: {', '.join(repeated)}")
 
+    if args.runs < 1 or args.jobs < 1:
+        parser.error("--runs and --jobs must be at least 1")
+    if not args.rules.is_file():
+        parser.error(f"--rules is not a file: {args.rules}")
+
     omp = shutil.which(args.omp)
     if not omp:
         print(f"OMP CLI not found ({args.omp})", file=sys.stderr)
         return 3
-    if args.runs < 1 or args.jobs < 1:
-        parser.error("--runs and --jobs must be at least 1")
-    rules = args.rules.resolve(strict=True)
+    rules = args.rules.resolve()
     output: Path | None = args.output
     if output is None:
         output = Path(tempfile.mkdtemp(prefix="agent-rules-"))

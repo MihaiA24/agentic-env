@@ -205,7 +205,7 @@ There is no automatic merge, uninstall or rollback command for standalone copies
 
 #### Refresh skills on an existing OMP host
 
-Use this runbook when OMP already runs on the host. `agentic-bootstrap` converges the whole stack: agents, skills, MCP tooling and configuration. Refreshing reinstalls each held roster skill from its pack and overwrites local edits to a store package that an agent links to, so review and preserve intentional edits first. Other edited copies are kept and reported; to refresh one, move it to a backup outside every folder the harness loads and rerun.
+Use this runbook when OMP already runs on the host. `agentic-bootstrap` converges the whole stack: agents, skills, MCP tooling, and configuration. Refreshing reinstalls each held roster skill from its pack and overwrites local edits to a store package that an agent links to, so review and preserve intentional edits first. Other edited copies are kept and reported. To refresh one, move it to a backup outside every folder the harness loads, and then rerun.
 
 1. **Refresh the management CLI from the checkout.** This picks up the checkout's manifest, vendored adaptations and converge logic; bootstrap does not update itself.
 
@@ -234,7 +234,7 @@ Use this runbook when OMP already runs on the host. `agentic-bootstrap` converge
    agentic-bootstrap
    ```
 
-   The skills lock is `$XDG_STATE_HOME/skills/.skill-lock.json`, else `~/.agents/.skill-lock.json`. Convergence stops before updating skills or their CLI if the lock is unreadable, malformed, or unsupported. Restore or repair the lock at the reported path. Bootstrap refreshes held roster skills and keeps every destination it cannot prove the skills CLI installed: an untracked package, or a store package that differs from its lock record and that no agent links to. It skips only the affected target for a selected skill. A skill with no safe target is skipped and reported, the other skills still install, and the run exits 1. For example, a bundled Hermes category named `research` stays in place while the curated `research` skill goes to the canonical store and Claude. On a terminal, bootstrap offers missing roster skills with `default` choices checked. It leaves out skills no target can take. Declined choices are not offered again; selected skills that did not install can be retried. With `--yes` or no terminal, nothing is offered or recorded. A missing lock, or a valid lock with no roster skills and no previous offers, takes the `--skill-profile` packs (`default` unless overridden).
+   The skills lock is `$XDG_STATE_HOME/skills/.skill-lock.json`, else `~/.agents/.skill-lock.json`. Convergence stops before updating skills or their CLI if the lock is unreadable, malformed, or unsupported. Restore or repair the lock at the reported path. Bootstrap refreshes held roster skills and keeps every destination it cannot prove the skills CLI installed: an untracked package, or a store package that differs from its lock record and that no agent links to. It skips only the affected target for a selected skill. A skill with no safe target is skipped and reported, the other skills still install, and the run exits 1. For example, a bundled Hermes category named `research` stays in place while the curated `research` skill goes to the canonical store and Claude. On a terminal, bootstrap offers missing roster skills with `default` choices checked. It leaves out skills no target can take. Declined choices are not offered again. Selected skills that did not install can be retried. With `--yes` or no terminal, nothing is offered or recorded. A missing lock, or a valid lock with no roster skills and no previous offers, takes the `--skill-profile` packs (`default` unless overridden).
 
    Skills that left the roster are listed under `dropped` in [the manifest](agentic_env/skill-packs.json). [Decisions §6](DECISIONS_AI_TOOLING.md#6-skills) gives each drop's date and reason. Bootstrap removes an unchanged canonical package and verified links to it only when the lock identifies a configured curated source. Older vendored paths that no longer match, edited or untracked packages, and independent copies are kept and reported. Review the reported installation before removing anything by hand.
 
@@ -339,7 +339,7 @@ The full suite requires Git. Its commit-pin regression uses local repositories a
 To measure whether the [agent rules file](agentic_env/rules/AGENTS.md) changes what an OMP agent does, run the eval by hand:
 
 ```bash
-python3 evals/agent_rules.py [--model SEL] [--runs 3] [--output DIR]
+uv run --frozen python evals/agent_rules.py [--model SEL] [--runs 3] [--output DIR]
 ```
 
 It calls real models through `omp`, with approval set to yolo, inside throwaway Git repositories. The agent runs as your user: only its starting folder is temporary, and it can reach your home folder and your stored Git and `gh` logins. One pass is six scenarios, each with the file and without it, three runs each: about 36 runs, each capped by `--max-cost`. Transcripts and `summary.json`, with the verdict, go to `--output`, or to a new temporary directory that the script prints. It is not part of the local gate. [Agent rules](DECISIONS_AI_TOOLING.md) in the decisions file records what the verdict decides.

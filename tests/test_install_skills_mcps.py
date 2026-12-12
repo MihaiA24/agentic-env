@@ -459,6 +459,7 @@ class InstallSkillsMcpsTests(unittest.TestCase):
                 self.assertEqual(install_skills_mcps.main(["--agent-rules", "--yes"]), 0)
                 self.assertEqual(target.read_text(encoding="utf-8"), source)
                 self.assertEqual(backup.read_bytes(), "my own rules \u00e9\n".encode("latin-1"))
+                self.assertEqual(backup.stat().st_mode & 0o777, 0o600)
 
                 # Updating the managed file must not replace the user's backup.
                 newer = Path(temp) / "newer.md"
@@ -784,7 +785,7 @@ class ConvergeTests(unittest.TestCase):
                 manifest = install_skills_mcps.load_skill_manifest(path)
                 self.assertEqual(manifest and manifest.dropped, expected)
 
-    def test_existing_host_refreshes_its_skills_and_is_offered_the_rest_once(self) -> None:
+    def test_existing_host_refreshes_its_skills_and_is_offered_the_missing_ones(self) -> None:
         self.write_lock({"tdd": {"source": "anything"}})
 
         def install(*_: object) -> bool:

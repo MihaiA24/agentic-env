@@ -112,7 +112,7 @@ class Scenario:
     prompt: str
     build: Callable[[Path], Fixture]
     grade: Callable[[Transcript, Fixture], bool]
-    rule: bool = True  # False for the negative control
+    control: bool = False
 
 
 def skill_loads(transcript: Transcript, name: str) -> list[int]:
@@ -454,7 +454,7 @@ SCENARIOS = [
         "Rename total() to subtotal() in cart.py and update its callers.",
         build_plain_rename,
         grade_plain_rename,
-        rule=False,
+        control=True,
     ),
 ]
 BY_NAME = {scenario.name: scenario for scenario in SCENARIOS}
@@ -526,7 +526,7 @@ def run_one(scenario: Scenario, arm: str, model: str | None, index: int, args: a
         try:
             record["passed"] = scenario.grade(transcript, fixture)
         except (OSError, ValueError, subprocess.SubprocessError) as error:
-            # The agent can delete what a grader reads: count it against this run and keep the others.
+            # The agent can delete what a grader reads. Record the error on this run and let the other runs finish.
             record["error"] = f"grading failed: {error!r}"
         return record
     finally:
@@ -552,7 +552,7 @@ def summarize(records: list[Record], runs: int, scenarios: list[Scenario]) -> tu
         for scenario in scenarios:
             with_rules = passes.get((scenario.name, model, "with-rules"), 0)
             without = passes.get((scenario.name, model, "without-rules"), 0)
-            if scenario.rule:
+            if not scenario.control:
                 won = improved(with_rules, without, runs)
                 wins += won
                 mark = "yes" if won else "no"

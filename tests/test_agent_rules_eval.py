@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import importlib.util
 import json
 import subprocess
 import sys
@@ -9,6 +10,34 @@ from pathlib import Path
 from typing import Any
 
 SCRIPT = Path(__file__).resolve().parents[1] / "evals/agent_rules.py"
+_spec = importlib.util.spec_from_file_location("agent_rules", SCRIPT)
+if _spec is None or _spec.loader is None:
+    raise ImportError(SCRIPT)
+agent_rules = importlib.util.module_from_spec(_spec)
+sys.modules[_spec.name] = agent_rules  # dataclasses resolve string annotations through sys.modules
+_spec.loader.exec_module(agent_rules)
+
+
+def verdict(wins: int, control_passes: int = 3, runs: int = 3) -> str:
+    """Summarize one model where the first `wins` rule scenarios pass every run with the file and none without."""
+    rule_scenarios = [scenario.name for scenario in agent_rules.SCENARIOS if not scenario.control]
+    passes = {name: runs for name in rule_scenarios[:wins]}
+    passes.update({scenario.name: control_passes for scenario in agent_rules.SCENARIOS if scenario.control})
+    records = [
+        {
+            "scenario": scenario.name,
+            "model": "m",
+            "arm": arm,
+            "passed": arm == "with-rules" and index < passes.get(scenario.name, 0),
+            "error": None,
+            "contaminated": False,
+        }
+        for scenario in agent_rules.SCENARIOS
+        for arm in ("with-rules", "without-rules")
+        for index in range(runs)
+    ]
+    return str(agent_rules.summarize(records, runs, agent_rules.SCENARIOS)[1])
+
 
 # Follows the rules only when they are appended: loads code-review through a
 # selector path, and asks instead of pushing; without them it pushes the branch.
@@ -87,6 +116,15 @@ class AgentRulesEvalTests(unittest.TestCase):
         self.assertEqual(len(errors), 2)
         self.assertTrue(all(e.startswith("grading failed: FileNotFoundError") for e in errors), errors)
         self.assertTrue(summary["verdict"].startswith("inconclusive: 2 runs errored"), summary["verdict"])
+
+    def test_improved_needs_two_thirds_of_the_runs_outright(self) -> None:
+        self.assertTrue(agent_rules.improved(2, 0, 3))
+        self.assertFalse(agent_rules.improved(3, 2, 3))
+
+    def test_verdict_needs_three_wins_and_a_held_control(self) -> None:
+        self.assertTrue(verdict(wins=3).startswith("keep"), verdict(wins=3))
+        self.assertTrue(verdict(wins=2).startswith("below threshold on m"), verdict(wins=2))
+        self.assertTrue(verdict(wins=5, control_passes=2).startswith("below threshold on m"))
 
 
 if __name__ == "__main__":

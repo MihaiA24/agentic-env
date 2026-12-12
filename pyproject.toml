@@ -11,7 +11,7 @@ requires-python = ">=3.12"
 dependencies = ["pyyaml>=6.0", "questionary>=2.0", "rich>=13.7"]
 
 [dependency-groups]
-dev = ["pytest"]
+dev = ["mypy", "pytest", "ruff", "vulture"]
 
 [project.scripts]
 agentic-install-agents = "agentic_env.install_agents:main"
@@ -33,3 +33,28 @@ artifacts = [
   "agentic_env/skills/**",
   "agentic_env/rules/*.md",
 ]
+
+[tool.ruff]
+line-length = 120
+indent-width = 4
+extend-exclude = ["agentic_env/skills", "agentic_env/vendored"]
+force-exclude = true
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+skip-magic-trailing-comma = true
+line-ending = "auto"
+
+[tool.ruff.lint.isort]
+split-on-trailing-comma = false  # Ruff requires this with skip-magic-trailing-comma.
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+explicit_package_bases = true
+exclude = ['^agentic_env/(skills|vendored)/']
+
+[tool.vulture]
+min_confidence = 60
+exclude = ["agentic_env/skills/*", "agentic_env/vendored/*"]

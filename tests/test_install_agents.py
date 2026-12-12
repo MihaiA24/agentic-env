@@ -3,17 +3,19 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import os
+import platform
 import shlex
-import shutil
 import sys
 import tempfile
 import threading
 import unittest
+from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from unittest.mock import patch
+from typing import cast
+from unittest.mock import MagicMock, patch
 
-from agentic_env import install_agents
+from agentic_env import install_agents, stack_metadata
 
 
 @patch("agentic_env.install_agents.warn")
@@ -22,7 +24,7 @@ class InstallHermesTests(unittest.TestCase):
     @patch("agentic_env.install_agents.run_remote_script")
     @patch("agentic_env.install_agents.cmd_version_at_least", return_value=True)
     def test_version_at_or_above_floor_is_left_alone(
-        self, at_least, remote_script, exists, warn
+        self, _at_least: MagicMock, remote_script: MagicMock, _exists: MagicMock, _warn: MagicMock
     ) -> None:
         self.assertTrue(install_agents._install_hermes(True))
         remote_script.assert_not_called()
@@ -30,7 +32,7 @@ class InstallHermesTests(unittest.TestCase):
     @patch("agentic_env.install_agents.run_remote_script", return_value=True)
     @patch("agentic_env.install_agents.cmd_version_at_least", return_value=False)
     def test_version_below_floor_converges_and_fails_when_still_below(
-        self, at_least, remote_script, exists, warn
+        self, _at_least: MagicMock, remote_script: MagicMock, _exists: MagicMock, _warn: MagicMock
     ) -> None:
         self.assertFalse(install_agents._install_hermes(True))
         remote_script.assert_called_once()
@@ -61,7 +63,7 @@ class HermesCheckoutExistsTests(unittest.TestCase):
 @patch("agentic_env.install_agents._install_claude", return_value=True)
 class InstallCodexFailureTests(unittest.TestCase):
     def test_failed_npm_install_fails_codex_and_later_steps_still_run(
-        self, claude, omp, hermes, contract
+        self, claude: MagicMock, _omp: MagicMock, _hermes: MagicMock, _contract: MagicMock
     ) -> None:
         with tempfile.TemporaryDirectory() as temp:
             npm = Path(temp) / "npm"
@@ -80,12 +82,18 @@ class InstallCodexFailureTests(unittest.TestCase):
                     claude.assert_called_once()
 
 
+class _ReleaseServer(ThreadingHTTPServer):
+    routes: dict[str, tuple[int, dict[str, str], bytes]]
+    requests: list[tuple[str, str]]
+
+
 class _ReleaseHost(BaseHTTPRequestHandler):
     """Serves `server.routes` ({path: (status, headers, body)}) and logs requests."""
 
     def _respond(self, with_body: bool) -> None:
-        self.server.requests.append((self.command, self.path))
-        status, headers, body = self.server.routes.get(self.path, (404, {}, b""))
+        server = cast("_ReleaseServer", self.server)
+        server.requests.append((self.command, self.path))
+        status, headers, body = server.routes.get(self.path, (404, {}, b""))
         self.send_response(status)
         for name, value in headers.items():
             self.send_header(name, value)
@@ -117,7 +125,7 @@ class InstallOmpReleaseTests(unittest.TestCase):
         self.asset = install_agents._omp_asset()
         if self.asset is None:
             self.skipTest("host platform has no OMP release asset")
-        server = ThreadingHTTPServer(("127.0.0.1", 0), _ReleaseHost)
+        server = _ReleaseServer(("127.0.0.1", 0), _ReleaseHost)
         server.routes, server.requests = {}, []
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
@@ -134,11 +142,7 @@ class InstallOmpReleaseTests(unittest.TestCase):
         for patcher in (
             patch.object(install_agents, "OMP_RELEASES_URL", self.base),
             patch.dict(
-                os.environ,
-                {
-                    "PI_INSTALL_DIR": str(self.bin),
-                    "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}",
-                },
+                os.environ, {"PI_INSTALL_DIR": str(self.bin), "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}"}
             ),
         ):
             patcher.start()
@@ -147,8 +151,7 @@ class InstallOmpReleaseTests(unittest.TestCase):
     def publish(self, version: str = "99.0.0", *, digest: str | None = None) -> bytes:
         binary = f"#!/bin/sh\necho omp/{version}\n".encode()
         sums = (
-            f"{'0' * 64}  omp-windows-x64.exe\n"
-            f"{digest or hashlib.sha256(binary).hexdigest()}  {self.asset}\n"
+            f"{'0' * 64}  omp-windows-x64.exe\n{digest or hashlib.sha256(binary).hexdigest()}  {self.asset}\n"
         ).encode()
         download = f"/releases/download/{self.TAG}"
         self.server.routes.update(
@@ -170,7 +173,7 @@ class InstallOmpReleaseTests(unittest.TestCase):
         return sorted(os.listdir(self.bin)) if self.bin.exists() else []
 
     def test_installs_latest_tag_verified_against_published_checksums(
-        self, warn, ok, info
+        self, warn: MagicMock, ok: MagicMock, info: MagicMock
     ) -> None:
         binary = self.publish()
         # No omp on PATH: --update takes the fresh install.
@@ -192,24 +195,28 @@ class InstallOmpReleaseTests(unittest.TestCase):
             ],
         )
 
-    def test_cache_reuses_bytes_but_resolves_latest_for_each_fresh_install(self, warn, ok, info) -> None:
+    def test_cache_reuses_bytes_but_resolves_latest_for_each_fresh_install(
+        self, warn: MagicMock, ok: MagicMock, info: MagicMock
+    ) -> None:
         cache = self.bin.parent / "artifacts"
         with patch.dict(os.environ, {"AGENTIC_ARTIFACT_CACHE": str(cache)}):
             for number, tag in enumerate(("v99.0.0", "v99.0.0", "v99.0.1", "v99.0.0")):
                 self.TAG = tag
                 binary = self.publish(tag.removeprefix("v"))
                 destination = self.bin.parent / f"fresh-{number}"
-                with patch.dict(os.environ, {
-                    "PI_INSTALL_DIR": str(destination),
-                    "PATH": f"{destination}{os.pathsep}{os.environ['PATH']}",
-                }):
+                with patch.dict(
+                    os.environ,
+                    {"PI_INSTALL_DIR": str(destination), "PATH": f"{destination}{os.pathsep}{os.environ['PATH']}"},
+                ):
                     self.assertTrue(install_agents._install_omp_release())
                 self.assertEqual((destination / "omp").read_bytes(), binary)
             self.assertEqual(self.paths().count("/releases/latest"), 4)
             for tag in ("v99.0.0", "v99.0.1"):
                 self.assertEqual(self.paths().count(f"/releases/download/{tag}/{self.asset}"), 1)
 
-    def test_below_floor_release_preserves_existing_executable(self, warn, ok, info) -> None:
+    def test_below_floor_release_preserves_existing_executable(
+        self, warn: MagicMock, ok: MagicMock, info: MagicMock
+    ) -> None:
         self.bin.mkdir()
         installed = self.bin / "omp"
         previous = b"#!/bin/sh\necho omp/99.0.0\n"
@@ -221,7 +228,7 @@ class InstallOmpReleaseTests(unittest.TestCase):
         self.assertEqual(sorted(p.name for p in self.bin.iterdir()), ["omp"])
 
     def test_shadowed_or_missing_path_omp_fails_without_touching_it(
-        self, warn, ok, info
+        self, warn: MagicMock, ok: MagicMock, info: MagicMock
     ) -> None:
         # A different omp first on PATH fails even when it meets the floor.
         empty_dir = self.bin.parent / "empty"
@@ -240,7 +247,9 @@ class InstallOmpReleaseTests(unittest.TestCase):
                     self.assertEqual((self.bin / "omp").read_bytes(), binary)
                     self.assertEqual(shadow.read_bytes(), stale)
 
-    def test_path_alias_resolving_to_installed_omp_succeeds(self, warn, ok, info) -> None:
+    def test_path_alias_resolving_to_installed_omp_succeeds(
+        self, warn: MagicMock, ok: MagicMock, info: MagicMock
+    ) -> None:
         alias_dir = self.bin.parent / "alias"
         alias_dir.mkdir()
         (alias_dir / "omp").symlink_to(self.bin / "omp")
@@ -250,7 +259,7 @@ class InstallOmpReleaseTests(unittest.TestCase):
         self.assertEqual((self.bin / "omp").read_bytes(), binary)
         self.assertTrue((alias_dir / "omp").is_symlink())
 
-    def test_unverifiable_binary_is_never_installed(self, warn, ok, info) -> None:
+    def test_unverifiable_binary_is_never_installed(self, warn: MagicMock, ok: MagicMock, info: MagicMock) -> None:
         asset_path = f"/releases/download/{self.TAG}/{self.asset}"
         for digest, fetches_asset in (("f" * 64, True), ("not-a-sha256", False)):
             with self.subTest(digest=digest):
@@ -260,7 +269,7 @@ class InstallOmpReleaseTests(unittest.TestCase):
                 self.assertEqual(asset_path in self.paths(), fetches_asset)
                 self.assertEqual(self.installed_entries(), [])
 
-    def test_failed_update_preserves_existing_executable(self, warn, ok, info) -> None:
+    def test_failed_update_preserves_existing_executable(self, warn: MagicMock, ok: MagicMock, info: MagicMock) -> None:
         self.bin.mkdir()
         installed = self.bin / "omp"
         installed.write_bytes(b"previous installation")
@@ -282,7 +291,7 @@ class InstallOmpReleaseTests(unittest.TestCase):
                 self.assertEqual(self.installed_entries(), ["omp"])
 
     def test_rejects_redirect_that_is_not_a_stable_release_tag(
-        self, warn, ok, info
+        self, warn: MagicMock, ok: MagicMock, info: MagicMock
     ) -> None:
         for target in (
             f"{self.base}/tag/{self.TAG}-rc.1",
@@ -300,7 +309,7 @@ class InstallOmpReleaseTests(unittest.TestCase):
                 self.assertFalse(any("/download/" in path for path in self.paths()))
                 self.assertFalse(self.bin.exists())
 
-    def test_lookup_failure_fails_without_fallback(self, warn, ok, info) -> None:
+    def test_lookup_failure_fails_without_fallback(self, warn: MagicMock, ok: MagicMock, info: MagicMock) -> None:
         self.publish()
         self.server.routes["/releases/latest"] = (403, {}, b"")
         self.assertFalse(install_agents._install_omp_release())
@@ -340,12 +349,12 @@ class UpdateTests(unittest.TestCase):
             self.fake("codex", f"codex-cli {output}", path=release)
             npm = (
                 f'[ "$*" = "prefix -g" ] && printf "%s\\n" {q(str(self.prefix))} && exit 0\n'
-                f'[ "$*" = {q(f"install -g --force {install_agents.OPENAI_CODEX_PACKAGE}")} ] '
+                f'[ "$*" = {q(f"install -g --force {stack_metadata.OPENAI_CODEX_PACKAGE}")} ] '
                 f"&& command -p cp {q(str(release))} {q(str(self.bin / 'codex'))} && exit 0\n"
             )
         script.write_text(
             f'#!/bin/sh\necho "{name} $*" >> {q(str(self.log))}\n'
-            f"[ \"$1\" = {q(fail)} ] && exit 1\n{npm}"
+            f'[ "$1" = {q(fail)} ] && exit 1\n{npm}'
             f"echo {name}: warning >&2\nprintf '%s\\n' {q(output)}\n"
         )
         script.chmod(0o755)
@@ -376,7 +385,7 @@ class UpdateTests(unittest.TestCase):
                 fresh_install.assert_called_once()
 
     def test_codex_reinstalls_unless_at_latest_release_and_floor(self) -> None:
-        install = f"npm install -g --force {install_agents.OPENAI_CODEX_PACKAGE}"
+        install = f"npm install -g --force {stack_metadata.OPENAI_CODEX_PACKAGE}"
         for installed, latest, fail, installs, succeeds in (
             ("99.0.0", "99.0.0", "never", False, True),
             ("99.0.0", "99.1.0", "never", True, True),
@@ -415,17 +424,20 @@ class UpdateTests(unittest.TestCase):
 class InstallAgentsTests(unittest.TestCase):
     def test_failure_does_not_stop_remaining_installers(self) -> None:
         agents = ("hermes", "omp", "codex", "claude")
+
+        def install(
+            _non_interactive: bool, *, agent: str, failed: str | None, attempted: list[str], **_kwargs: object
+        ) -> bool:
+            attempted.append(agent)
+            return agent != failed
+
         for failed in (*agents, None):
-            with self.subTest(failed=failed):
-                attempted = []
-                installers = {
-                    f"_install_{agent}": (
-                        lambda non_interactive, agent=agent, **_: attempted.append(agent) or agent != failed
-                    )
-                    for agent in agents
-                }
-                with patch.multiple(install_agents, **installers):
-                    self.assertEqual(install_agents.main(["--all", "--yes"]), int(failed is not None))
+            with self.subTest(failed=failed), contextlib.ExitStack() as patches:
+                attempted: list[str] = []
+                for agent in agents:
+                    replacement = partial(install, agent=agent, failed=failed, attempted=attempted)
+                    patches.enter_context(patch.object(install_agents, f"_install_{agent}", replacement))
+                self.assertEqual(install_agents.main(["--all", "--yes"]), int(failed is not None))
                 self.assertEqual(attempted, list(agents))
 
 
@@ -462,13 +474,15 @@ class DesktopClientTests(unittest.TestCase):
         # Redirect the macOS application root as well as HOME; never inspect
         # or modify host apps from a regression test.
         for patcher in (
-            patch.object(install_agents.platform, "system", return_value="Darwin"),
-            patch.object(install_agents, "Path", side_effect=lambda p: self.apps if p == "/Applications" else Path(p)),
+            patch.object(platform, "system", return_value="Darwin"),
             patch.dict(os.environ, {"PATH": str(self.bin), "TEST_CASKS": str(self.state)}),
         ):
             patcher.start()
             self.addCleanup(patcher.stop)
-        install_agents.Path.home.return_value = self.root / "home"
+        path_mock = self.enterContext(
+            patch.object(install_agents, "Path", side_effect=lambda p: self.apps if p == "/Applications" else Path(p))
+        )
+        path_mock.home.return_value = self.root / "home"
 
     def test_explicit_clients_install_once_without_other_agents_or_acp_configuration(self) -> None:
         self.state.write_text("unrelated", encoding="utf-8")
@@ -498,7 +512,7 @@ class DesktopClientTests(unittest.TestCase):
         self.assertFalse(self.state.exists())
 
     def test_unsupported_host_and_missing_brew_fail_without_installation(self) -> None:
-        with patch.object(install_agents.platform, "system", return_value="Linux"):
+        with patch.object(platform, "system", return_value="Linux"):
             self.assertEqual(install_agents.main(["--client", "t3code"]), 1)
         with patch.dict(os.environ, {"PATH": ""}):
             self.assertEqual(install_agents.main(["--client", "pycharm"]), 1)

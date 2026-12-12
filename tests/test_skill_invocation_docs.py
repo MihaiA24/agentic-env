@@ -13,10 +13,9 @@ def manual_flags(skills_dir: Path) -> dict[str, bool]:
     """Skill name -> True when its frontmatter sets disable-model-invocation: true."""
     return {
         skill.parent.name: re.search(
-            r"^disable-model-invocation:\s*true\s*$",
-            skill.read_text(encoding="utf-8").split("---", 2)[1],
-            re.MULTILINE,
-        ) is not None
+            r"^disable-model-invocation:\s*true\s*$", skill.read_text(encoding="utf-8").split("---", 2)[1], re.MULTILINE
+        )
+        is not None
         for skill in skills_dir.glob("*/SKILL.md")
     }
 
@@ -52,6 +51,4 @@ class SkillInvocationDocsTests(unittest.TestCase):
 
     def test_pstack_skills_are_manual_only_except_technical_writing(self) -> None:
         # `technical-writing` loads on a document deliverable (Decisions §6, 2026-11-16).
-        self.assertEqual(
-            sorted(name for name, manual in PSTACK.items() if not manual), ["technical-writing"]
-        )
+        self.assertEqual(sorted(name for name, manual in PSTACK.items() if not manual), ["technical-writing"])

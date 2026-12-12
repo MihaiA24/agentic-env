@@ -11,8 +11,9 @@ import shlex
 import shutil
 import subprocess
 import sys
-from pathlib import Path, PureWindowsPath
+from collections.abc import Container
 from dataclasses import dataclass, field
+from pathlib import Path, PureWindowsPath
 
 import questionary
 
@@ -23,8 +24,8 @@ from .common import (
     choose,
     cmd_exists,
     cmd_version_at_least,
-    install_pinned_binary_archive,
     info,
+    install_pinned_binary_archive,
     interactive,
     ok,
     run,
@@ -40,12 +41,12 @@ from .stack_metadata import (
     AGENTMEMORY_NPM_PACKAGE,
     CODEBASE_MEMORY_ARCHIVES,
     CODEBASE_MEMORY_RELEASE_BASE,
-    SKILL_AGENTS,
     SKILL_AGENT_CLI_NAMES,
     SKILL_AGENT_LOOKUP,
+    SKILL_AGENTS,
     SKILLS_CLI_PACKAGE,
-    STACK_VERSION_FLOORS,
     SKILLS_INSTALL_REMOTE_CONTRACT,
+    STACK_VERSION_FLOORS,
 )
 
 _REMOTE_INSTALL_CONTRACT = SKILLS_INSTALL_REMOTE_CONTRACT
@@ -146,8 +147,11 @@ class SkillInstallPlan:
 def _inside(value: object) -> bool:
     """A relative POSIX path, without surrounding whitespace, that stays inside its root."""
     return (
-        isinstance(value, str) and bool(value) and value == value.strip()
-        and not value.startswith("/") and ".." not in value.split("/")
+        isinstance(value, str)
+        and bool(value)
+        and value == value.strip()
+        and not value.startswith("/")
+        and ".." not in value.split("/")
     )
 
 
@@ -158,9 +162,13 @@ def _parse_origins(payload: object) -> tuple[SkillOrigin, ...] | None:
     for item in payload:
         repo, ref, paths = (item.get(key) if isinstance(item, dict) else None for key in ("repo", "ref", "paths"))
         if not (
-            isinstance(repo, str) and re.fullmatch(r"[\w.-]+/[\w.-]+", repo)
-            and isinstance(ref, str) and ref.strip()
-            and isinstance(paths, list) and paths and all(_inside(path) for path in paths)
+            isinstance(repo, str)
+            and re.fullmatch(r"[\w.-]+/[\w.-]+", repo)
+            and isinstance(ref, str)
+            and ref.strip()
+            and isinstance(paths, list)
+            and paths
+            and all(_inside(path) for path in paths)
         ):
             return None
         origins.append(SkillOrigin(repo=repo, ref=ref.strip(), paths=tuple(paths)))
@@ -264,9 +272,7 @@ def _parse_skill_pack_config(payload: object, path: Path) -> SkillManifest | Non
             if existing is None:
                 alias_lookup[alias] = canonical_name
             elif existing != canonical_name:
-                warn(
-                    f"Alias '{alias}' maps to both '{existing}' and '{canonical_name}' in {path}"
-                )
+                warn(f"Alias '{alias}' maps to both '{existing}' and '{canonical_name}' in {path}")
                 return None
 
         upstream_payload = item.get("upstream", {})
@@ -341,8 +347,7 @@ def _parse_skill_pack_config(payload: object, path: Path) -> SkillManifest | Non
 
     dropped_payload = payload.get("dropped", [])
     if not isinstance(dropped_payload, list) or not all(
-        isinstance(item, str) and re.fullmatch(r"[a-z0-9][a-z0-9_-]*", item.strip())
-        for item in dropped_payload
+        isinstance(item, str) and re.fullmatch(r"[a-z0-9][a-z0-9_-]*", item.strip()) for item in dropped_payload
     ):
         warn(f"Invalid 'dropped' in {path}: expected list of skill slugs")
         return None
@@ -352,9 +357,7 @@ def _parse_skill_pack_config(payload: object, path: Path) -> SkillManifest | Non
         warn(f"Dropped skill(s) still in a pack roster in {path}: {', '.join(rostered)}")
         return None
 
-    return SkillManifest(
-        packs=packs, aliases=alias_lookup, profiles=profiles, config_path=path, dropped=dropped
-    )
+    return SkillManifest(packs=packs, aliases=alias_lookup, profiles=profiles, config_path=path, dropped=dropped)
 
 
 def load_skill_manifest(path: Path) -> SkillManifest | None:
@@ -375,9 +378,7 @@ def load_skill_manifest(path: Path) -> SkillManifest | None:
 
 
 def _validate_remote_contract() -> bool:
-    return validate_remote_contract(
-        _REMOTE_INSTALL_CONTRACT, scope="agentic-install-skills-mcps"
-    )
+    return validate_remote_contract(_REMOTE_INSTALL_CONTRACT, scope="agentic-install-skills-mcps")
 
 
 def _parse_skill_packs(values: list[str] | None, manifest: SkillManifest) -> SkillPackSelection:
@@ -432,15 +433,11 @@ def _all_skill_agents() -> tuple[str, ...]:
     return tuple(agent for agent, _, _ in SKILL_AGENTS)
 
 
-def _build_install_plan(
-    args: argparse.Namespace, manifest: SkillManifest
-) -> SkillInstallPlan | None:
+def _build_install_plan(args: argparse.Namespace, manifest: SkillManifest) -> SkillInstallPlan | None:
     if args.converge and (args.skill_pack or args.skill or args.all_skills or args.skills_dir is not None):
         warn("--converge cannot be combined with --skill-pack, --skill, --all-skills or --skills-dir")
         return None
-    if args.skills_dir is not None and (
-        args.skill_agent or args.mcp or args.all_mcps or args.agent_rules
-    ):
+    if args.skills_dir is not None and (args.skill_agent or args.mcp or args.all_mcps or args.agent_rules):
         warn("--skills-dir cannot be combined with --skill-agent, --mcp, --all-mcps or --agent-rules")
         return None
 
@@ -524,16 +521,9 @@ def _pick_skills(manifest: SkillManifest, requested: list[str]) -> dict[str, lis
         in_default = default_packs is None or pack.name in default_packs
         count = f" ({len(pack.skills)} skills)" if pack.skills else ""
         rows.append(pack.label)
-        rows.append(
-            Option(f"{pack.name}/", f"All of {pack.label}{count}", in_default and not requested)
-        )
+        rows.append(Option(f"{pack.name}/", f"All of {pack.label}{count}", in_default and not requested))
         rows.extend(
-            Option(
-                f"{pack.name}/{skill}",
-                skill,
-                in_default and skill in requested,
-                pack.descriptions.get(skill),
-            )
+            Option(f"{pack.name}/{skill}", skill, in_default and skill in requested, pack.descriptions.get(skill))
             for skill in pack.skills
         )
 
@@ -563,10 +553,7 @@ def _pick_skill_destination() -> SkillDestination:
         raise SystemExit(130)
     if destination == "agents":
         return tuple(
-            choose(
-                "Install skills for which agents?",
-                [Option(agent, label, True) for agent, _, label in SKILL_AGENTS],
-            )
+            choose("Install skills for which agents?", [Option(agent, label, True) for agent, _, label in SKILL_AGENTS])
         )
     path = questionary.path(
         "Skills directory (exact folder)",
@@ -582,9 +569,7 @@ def _pick_skill_destination() -> SkillDestination:
         raise SystemExit(1) from exc
 
 
-def _command_path_on_path(
-    binary: str, extra_paths: list[Path] | None = None
-) -> str | None:
+def _command_path_on_path(binary: str, extra_paths: list[Path] | None = None) -> str | None:
     extra: list[str] = [str(path) for path in (extra_paths or [])]
     system_path = os.environ.get("PATH", "")
     if system_path:
@@ -595,9 +580,7 @@ def _command_path_on_path(
 
 def _should_install_mcp(binary: str, label: str, non_interactive: bool) -> bool:
     if cmd_version_at_least(binary, STACK_VERSION_FLOORS[binary]):
-        if not ask(
-            f"Reinstall {label}", default=False, non_interactive=non_interactive
-        ):
+        if not ask(f"Reinstall {label}", default=False, non_interactive=non_interactive):
             skip(f"{label}: at or above the reviewed version")
             return False
     elif cmd_exists(binary):
@@ -608,12 +591,7 @@ def _should_install_mcp(binary: str, label: str, non_interactive: bool) -> bool:
 def _platform_key() -> tuple[str, str] | None:
     system = platform.system().lower()
     machine = platform.machine().lower()
-    architecture = {
-        "x86_64": "amd64",
-        "amd64": "amd64",
-        "arm64": "arm64",
-        "aarch64": "arm64",
-    }.get(machine)
+    architecture = {"x86_64": "amd64", "amd64": "amd64", "arm64": "arm64", "aarch64": "arm64"}.get(machine)
     if system not in {"darwin", "linux"} or architecture is None:
         warn(f"Unsupported platform: {system}/{machine}")
         return None
@@ -635,9 +613,7 @@ def _install_agentmemory_user_local(package: str) -> bool:
         return False
     binary_path = local_prefix / "bin" / "agentmemory"
     if not binary_path.exists():
-        warn(
-            f"agentmemory fallback install succeeded but binary missing: {binary_path}"
-        )
+        warn(f"agentmemory fallback install succeeded but binary missing: {binary_path}")
         return False
 
     user_bin_dir = Path.home() / ".local" / "bin"
@@ -657,12 +633,9 @@ def _install_agentmemory_user_local(package: str) -> bool:
         warn('Example: export PATH="$HOME/.local/bin:$PATH"')
         return False
 
-
     ok(f"agentmemory: installed to user-local npm prefix {local_prefix}")
     ok(f"agentmemory command resolved at: {resolved_path}")
-    skip(
-        "PATH may not include ~/.local/bin automatically; add it to use the fallback binary"
-    )
+    skip("PATH may not include ~/.local/bin automatically; add it to use the fallback binary")
     return True
 
 
@@ -683,9 +656,7 @@ def _install_npm_global(package: str, label: str) -> bool:
         return _install_agentmemory_user_local(package)
 
 
-def _resolve_pack_skills(
-    manifest: SkillManifest, packs: list[str], requested: list[str]
-) -> dict[str, list[str]]:
+def _resolve_pack_skills(manifest: SkillManifest, packs: list[str], requested: list[str]) -> dict[str, list[str]]:
     """Pack -> skill filter to pass to `skills add`; [] means the entire pack."""
     selection: dict[str, list[str]] = {}
     for name in packs:
@@ -763,11 +734,7 @@ def _replay_command(
             parts.append(f"--skills-dir {shlex.quote(str(destination))}")
         else:
             parts.append(f"--skill-agent {','.join(destination)}")
-    mcps = [
-        name
-        for name, wanted in (("codebase-memory-mcp", do_codebase), ("agentmemory", do_agentmemory))
-        if wanted
-    ]
+    mcps = [name for name, wanted in (("codebase-memory-mcp", do_codebase), ("agentmemory", do_agentmemory)) if wanted]
     if len(mcps) == len(_MCP_LABELS):
         parts.append("--all-mcps")
     elif mcps:
@@ -786,9 +753,7 @@ def _install_skills(
     non_interactive: bool = True,
 ) -> bool:
     if isinstance(destination, Path):
-        return _install_skill_directory(
-            manifest, selection, destination, non_interactive=non_interactive
-        )
+        return _install_skill_directory(manifest, selection, destination, non_interactive=non_interactive)
 
     if not cmd_exists("skills") and not cmd_exists("npm"):
         warn("skills CLI requires npm or a global skills binary")
@@ -806,17 +771,13 @@ def _install_skills(
 
 
 def _install_skill_directory(
-    manifest: SkillManifest,
-    selection: dict[str, list[str]],
-    destination: Path,
-    *,
-    non_interactive: bool,
+    manifest: SkillManifest, selection: dict[str, list[str]], destination: Path, *, non_interactive: bool
 ) -> bool:
     """Copy selected packages into the exact destination with Python alone, on any OS:
     vendored packs from this checkout, remote packs from their pinned GitHub tarball."""
     from .skill_drift import locate_skill, source_root  # skill_drift imports this module
 
-    wanted: dict[str, list[str]] = {}
+    wanted: dict[str, list[str] | tuple[str, ...]] = {}
     for name, skills in selection.items():
         pack = manifest.packs[name]
         wanted[name] = skills or pack.skills
@@ -873,11 +834,7 @@ def _skills_cli() -> list[str] | None:
     if not cmd_exists("npm"):
         warn("The curated skills CLI requires npm")
         return None
-    if not cmd_version_at_least(
-        "npx",
-        STACK_VERSION_FLOORS["skills"],
-        args=("--yes", SKILLS_CLI_PACKAGE, "--version"),
-    ):
+    if not cmd_version_at_least("npx", STACK_VERSION_FLOORS["skills"], args=("--yes", SKILLS_CLI_PACKAGE, "--version")):
         warn("skills CLI: could not verify a version at or above the reviewed floor")
         return None
     return ["npx", "--yes", SKILLS_CLI_PACKAGE]
@@ -923,18 +880,11 @@ def _install_agentmemory(non_interactive: bool, *, update: bool = False) -> bool
         warn("agentmemory: installed version is below the reviewed version")
         return False
 
-    return (
-        configure_agent_mcps.main(
-            ["--server", "agentmemory", "--agent", "hermes", "--yes", "--no-skills"]
-        )
-        == 0
-    )
+    return configure_agent_mcps.main(["--server", "agentmemory", "--agent", "hermes", "--yes", "--no-skills"]) == 0
 
 
 def _install_codebase_memory(with_ui: bool, non_interactive: bool) -> bool:
-    if not _should_install_mcp(
-        "codebase-memory-mcp", "codebase-memory-mcp", non_interactive
-    ):
+    if not _should_install_mcp("codebase-memory-mcp", "codebase-memory-mcp", non_interactive):
         return True
     platform_key = _platform_key()
     if platform_key is None:
@@ -960,9 +910,7 @@ def _install_codebase_memory(with_ui: bool, non_interactive: bool) -> bool:
 def _user_agent_rules() -> bool:
     """An existing rules file without the managed header: installing replaces it."""
     # Bytes: a user's file need not be UTF-8.
-    return AGENT_RULES_PATH.is_file() and not AGENT_RULES_PATH.read_bytes().startswith(
-        AGENT_RULES_HEADER.encode()
-    )
+    return AGENT_RULES_PATH.is_file() and not AGENT_RULES_PATH.read_bytes().startswith(AGENT_RULES_HEADER.encode())
 
 
 def _install_agent_rules() -> bool:
@@ -973,9 +921,7 @@ def _install_agent_rules() -> bool:
     if AGENT_RULES_PATH.is_file() and AGENT_RULES_PATH.read_bytes() == content.encode("utf-8"):
         ok(f"agent rules: already current at {AGENT_RULES_PATH}")
         return True
-    if not write_atomic_text(
-        AGENT_RULES_PATH, content, dry_run=False, backup=_user_agent_rules()
-    ):
+    if not write_atomic_text(AGENT_RULES_PATH, content, dry_run=False, backup=_user_agent_rules()):
         return False
     ok(f"agent rules: installed at {AGENT_RULES_PATH}")
     return True
@@ -1003,20 +949,14 @@ def _update_skills_cli() -> bool:
 
 
 def _converge_selection(
-    manifest: SkillManifest,
-    profile_packs: tuple[str, ...],
-    lock: dict[str, dict],
-    offered: set[str],
+    manifest: SkillManifest, profile_packs: tuple[str, ...], lock: Container[str], offered: set[str]
 ) -> tuple[dict[str, list[str]], list[str]]:
     """What a converge run installs, and the roster skills to offer for the first time.
 
     A host holding roster skills refreshes exactly those. A host that holds none
     and was never offered any is new, and takes the profile packs.
     """
-    held = {
-        pack.name: [skill for skill in pack.skills if skill in lock]
-        for pack in manifest.packs.values()
-    }
+    held = {pack.name: [skill for skill in pack.skills if skill in lock] for pack in manifest.packs.values()}
     selection = {pack: skills for pack, skills in held.items() if skills}
     if not selection and not offered:
         selection = _resolve_pack_skills(manifest, list(profile_packs), [])
@@ -1039,25 +979,19 @@ def _pick_offered(manifest: SkillManifest, offer: list[str]) -> dict[str, list[s
         if skills:
             rows.append(pack.label)
             rows.extend(
-                Option(
-                    f"{pack.name}/{skill}",
-                    skill,
-                    pack.name in default_packs,
-                    pack.descriptions.get(skill),
-                )
+                Option(f"{pack.name}/{skill}", skill, pack.name in default_packs, pack.descriptions.get(skill))
                 for skill in skills
             )
     picked: dict[str, list[str]] = {}
     for value in choose(
-        "Install skills this host does not have? Asked once: unchecked skills are not offered again",
-        rows,
+        "Install skills this host does not have? Asked once: unchecked skills are not offered again", rows
     ):
         pack_name, _, skill = value.partition("/")
         picked.setdefault(pack_name, []).append(skill)
     return picked
 
 
-def _from_pack(manifest: SkillManifest, entry: dict) -> bool:
+def _from_pack(manifest: SkillManifest, entry: dict[str, object]) -> bool:
     """Require the exact local pack path or a configured remote repository."""
     source = entry.get("source")
     if not isinstance(source, str):
@@ -1130,6 +1064,7 @@ def _prune_dropped(manifest: SkillManifest, lock: skill_lock.SkillLock) -> tuple
         except (OSError, RuntimeError, UnicodeError) as exc:
             warn(f"{name}: left the roster but kept: cannot verify installation ({exc})")
             continue
+        assert links is not None
 
         try:
             for link in links:
@@ -1161,8 +1096,7 @@ def _converge(manifest: SkillManifest, plan: SkillInstallPlan, prompt: bool) -> 
 
     ok_all = _update_skills_cli()
     _summarize_selection(
-        manifest, selection, plan.destination,
-        plan.do_codebase, plan.do_agentmemory, plan.do_agent_rules,
+        manifest, selection, plan.destination, plan.do_codebase, plan.do_agentmemory, plan.do_agent_rules
     )
     if selection:
         ok_all = _install_skills(manifest, selection, plan.destination) and ok_all
@@ -1191,21 +1125,13 @@ def _converge(manifest: SkillManifest, plan: SkillInstallPlan, prompt: bool) -> 
 
 def _parse(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description=(
-            "Install shared skills and MCP tooling. "
-            "Returns non-zero on any selected-step failure."
-        )
+        description=("Install shared skills and MCP tooling. Returns non-zero on any selected-step failure.")
     )
-    parser.add_argument(
-        "--all-skills", action="store_true", help="Install all skills without prompting"
-    )
+    parser.add_argument("--all-skills", action="store_true", help="Install all skills without prompting")
     parser.add_argument(
         "--skill-pack",
         action="append",
-        help=(
-            "Install one or more skill packs (for example: mattpocock, ponytail). "
-            "Repeat or use commas."
-        ),
+        help=("Install one or more skill packs (for example: mattpocock, ponytail). Repeat or use commas."),
     )
     parser.add_argument(
         "--skill",
@@ -1243,18 +1169,11 @@ def _parse(argv: list[str]) -> argparse.Namespace:
         default=str(SKILL_PACK_CONFIG_PATH),
         help="Path to JSON skill pack config (packs + profiles).",
     )
-    parser.add_argument(
-        "--all-mcps",
-        action="store_true",
-        help="Install all MCPs without prompting",
-    )
+    parser.add_argument("--all-mcps", action="store_true", help="Install all MCPs without prompting")
     parser.add_argument(
         "--mcp",
         action="append",
-        help=(
-            f"Install only these MCP servers ({', '.join(_MCP_LABELS)}). "
-            "Repeat or use commas."
-        ),
+        help=(f"Install only these MCP servers ({', '.join(_MCP_LABELS)}). Repeat or use commas."),
     )
     parser.add_argument(
         "--agent-rules",
@@ -1275,13 +1194,9 @@ def _parse(argv: list[str]) -> argparse.Namespace:
         ),
     )
     parser.add_argument("--yes", action="store_true", help="Assume defaults in prompts")
+    parser.add_argument("--verbose", action="store_true", help="Show full command output")
     parser.add_argument(
-        "--verbose", action="store_true", help="Show full command output"
-    )
-    parser.add_argument(
-        "--verify-remote-contract",
-        action="store_true",
-        help="Validate remote install contract entries and exit",
+        "--verify-remote-contract", action="store_true", help="Validate remote install contract entries and exit"
     )
     return parser.parse_args(argv)
 
@@ -1315,13 +1230,7 @@ def main(argv: list[str] | None = None) -> int:
     do_agentmemory = plan.do_agentmemory
     do_agent_rules = plan.do_agent_rules
 
-    if (
-        not plan.skill_packs
-        and not do_codebase
-        and not do_agentmemory
-        and not do_agent_rules
-        and not non_interactive
-    ):
+    if not plan.skill_packs and not do_codebase and not do_agentmemory and not do_agent_rules and not non_interactive:
         skill_selection = _pick_skills(manifest, list(plan.skill_names))
         if skill_selection and not args.skill_agent and args.skills_dir is None:
             destination = _pick_skill_destination()
@@ -1331,8 +1240,7 @@ def main(argv: list[str] | None = None) -> int:
 
         if not isinstance(destination, Path):
             selected_mcps = choose(
-                "Select MCP tooling",
-                [Option(name, label, True) for name, label in _MCP_LABELS.items()],
+                "Select MCP tooling", [Option(name, label, True) for name, label in _MCP_LABELS.items()]
             )
             do_codebase = "codebase-memory-mcp" in selected_mcps
             do_agentmemory = "agentmemory" in selected_mcps
@@ -1343,9 +1251,7 @@ def main(argv: list[str] | None = None) -> int:
             do_agent_rules = ask(question, default=True, non_interactive=False)
 
         if skill_selection or do_codebase or do_agentmemory or do_agent_rules:
-            _summarize_selection(
-                manifest, skill_selection, destination, do_codebase, do_agentmemory, do_agent_rules
-            )
+            _summarize_selection(manifest, skill_selection, destination, do_codebase, do_agentmemory, do_agent_rules)
             replay = _replay_command(
                 manifest, skill_selection, destination, do_codebase, do_agentmemory, do_agent_rules
             )
@@ -1360,18 +1266,12 @@ def main(argv: list[str] | None = None) -> int:
 
     ok_all = True
     if skill_selection:
-        ok_all = _install_skills(
-            manifest, skill_selection, destination, non_interactive=non_interactive
-        ) and ok_all
+        ok_all = _install_skills(manifest, skill_selection, destination, non_interactive=non_interactive) and ok_all
     else:
         skip("skill packs: skipped")
 
     if do_codebase:
-        with_ui = ask(
-            "Install codebase-memory-mcp with UI",
-            default=True,
-            non_interactive=non_interactive,
-        )
+        with_ui = ask("Install codebase-memory-mcp with UI", default=True, non_interactive=non_interactive)
         ok_all = _install_codebase_memory(with_ui, non_interactive) and ok_all
     else:
         skip("codebase-memory-mcp: skipped")

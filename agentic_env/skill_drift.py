@@ -29,28 +29,20 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from typing import cast
 
 from rich.table import Table
 
 from . import common
 from .common import fetch_url, info, ok, skip, warn
-from .install_skills_mcps import (
-    SKILL_PACK_CONFIG_PATH,
-    SkillManifest,
-    SkillOrigin,
-    SkillUpstream,
-    load_skill_manifest,
-)
+from .install_skills_mcps import SKILL_PACK_CONFIG_PATH, SkillManifest, SkillOrigin, SkillUpstream, load_skill_manifest
 from .skill_lock import CANONICAL_SKILL_ROOT, InvalidLock, digest_tree, load_lock
 
 BASELINE_PATH = Path(__file__).with_name("skill-fingerprints.json")
-CACHE_ROOT = (
-    Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
-    / "agentic-env"
-    / "skill-sources"
-)
+CACHE_ROOT = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "agentic-env" / "skill-sources"
 
 GITHUB_API = "https://api.github.com"
 CODELOAD = "https://codeload.github.com"
@@ -121,10 +113,14 @@ def diff_skill(before: Path | None, after: Path | None, before_label: str, after
         if "\0" in old_text or "\0" in new_text:
             output.append(f"Binary files {old_label} and {new_label} differ\n")
             continue
-        lines = list(difflib.unified_diff(
-            old_text.splitlines(keepends=True), new_text.splitlines(keepends=True),
-            fromfile=old_label, tofile=new_label,
-        ))
+        lines = list(
+            difflib.unified_diff(
+                old_text.splitlines(keepends=True),
+                new_text.splitlines(keepends=True),
+                fromfile=old_label,
+                tofile=new_label,
+            )
+        )
         if not lines:  # An empty file was added or deleted.
             output.append(f"--- {old_label}\n+++ {new_label}\n")
         for line in lines:
@@ -153,8 +149,8 @@ def locate_skill(root: Path | None, name: str) -> Path | None:
 
 def _api(route: str) -> object | None:
     try:
-        return json.loads(fetch_url(f"{GITHUB_API}{route}", _TIMEOUT_SEC))
-    except Exception as exc:  # network, rate limit, malformed payload
+        return cast("object", json.loads(fetch_url(f"{GITHUB_API}{route}", _TIMEOUT_SEC)))
+    except Exception as exc:  # noqa: BLE001 — Network, rate limit, or malformed payload.
         warn(f"github api {route}: {exc}")
         return None
 
@@ -167,7 +163,10 @@ def latest_ref(upstream: SkillUpstream) -> str | None:
         try:
             result = subprocess.run(
                 ["git", "ls-remote", f"https://github.com/{upstream.repo}.git", "HEAD"],
-                capture_output=True, text=True, check=True, timeout=_TIMEOUT_SEC,
+                capture_output=True,
+                text=True,
+                check=True,
+                timeout=_TIMEOUT_SEC,
                 env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
             )
             fields = result.stdout.split()
@@ -179,8 +178,8 @@ def latest_ref(upstream: SkillUpstream) -> str | None:
         return None
 
     release = _api(f"/repos/{upstream.repo}/releases/latest")
-    if isinstance(release, dict) and isinstance(release.get("tag_name"), str):
-        return release["tag_name"]
+    if isinstance(release, dict) and isinstance(tag := release.get("tag_name"), str):
+        return tag
     tags = _api(f"/repos/{upstream.repo}/tags?per_page=1")
     if isinstance(tags, list) and tags and isinstance(tags[0], dict):
         name = tags[0].get("name")
@@ -199,7 +198,7 @@ def fetch_tree(repo: str, ref: str, *, offline: bool) -> Path | None:
     url = f"{CODELOAD}/{repo}/tar.gz/{ref}"
     try:
         payload = fetch_url(url, _TIMEOUT_SEC)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 — An unavailable download leaves upstream unverified.
         warn(f"{repo}@{ref}: download failed ({exc})")
         return None
 
@@ -214,7 +213,7 @@ def fetch_tree(repo: str, ref: str, *, offline: bool) -> Path | None:
         if target.exists():
             shutil.rmtree(target)
         shutil.move(str(extracted), str(target))
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 — An unextractable download leaves upstream unverified.
         warn(f"{repo}@{ref}: extraction failed ({exc})")
         return None
     finally:
@@ -229,9 +228,7 @@ def _scoped(tree: Path | None, upstream: SkillUpstream) -> Path | None:
     return scoped if scoped.is_dir() else None
 
 
-def source_root(
-    manifest: SkillManifest, pack: str, upstream: SkillUpstream | None, *, offline: bool
-) -> Path | None:
+def source_root(manifest: SkillManifest, pack: str, upstream: SkillUpstream | None, *, offline: bool) -> Path | None:
     """What the installer reads: the vendored directory, or the pinned tarball."""
     if manifest.packs[pack].source.startswith("./"):
         root = Path(manifest.source(pack))
@@ -250,9 +247,7 @@ def _origin_packages(tree: Path, patterns: tuple[str, ...]) -> dict[str, Path]:
     }
 
 
-def derived_status(
-    origins: tuple[SkillOrigin, ...], *, offline: bool, show_diff: bool
-) -> tuple[str, str | None]:
+def derived_status(origins: tuple[SkillOrigin, ...], *, offline: bool, show_diff: bool) -> tuple[str, str | None]:
     """Compare each origin's directories at the reviewed ref with upstream today.
     A missing origin at either revision is `absent`; any failed lookup is unknown."""
     statuses: set[str] = set()
@@ -274,8 +269,10 @@ def derived_status(
         if show_diff:
             diffs.extend(
                 diff_skill(
-                    before.get(name), after.get(name),
-                    f"{origin.repo}@{origin.ref}/{name}", f"{origin.repo}@{newest}/{name}",
+                    before.get(name),
+                    after.get(name),
+                    f"{origin.repo}@{origin.ref}/{name}",
+                    f"{origin.repo}@{newest}/{name}",
                 )
                 for name in sorted(before.keys() | after.keys())
             )
@@ -312,7 +309,7 @@ def load_baseline(path: Path = BASELINE_PATH) -> dict[str, dict[str, str]]:
 
 
 def _origin_status(
-    manifest: SkillManifest, pack: str, skill: str, lock: dict[str, dict]
+    manifest: SkillManifest, pack: str, skill: str, lock: Mapping[str, Mapping[str, object]]
 ) -> str | None:
     """`foreign:<source>` when the skills CLI recorded another repo as the origin
     of a remote pack's skill. Vendored installs are judged by content alone: the
@@ -332,7 +329,7 @@ def inspect_pack(
     pack: str,
     *,
     baseline: dict[str, dict[str, str]],
-    lock: dict[str, dict],
+    lock: Mapping[str, Mapping[str, object]],
     offline: bool,
     check_upstream: bool,
     check_installed: bool = True,
@@ -350,12 +347,8 @@ def inspect_pack(
     if check_upstream and upstream is not None:
         newest = latest_ref(upstream) if not offline else None
         if newest is not None:
-            upstream_pinned = _scoped(
-                fetch_tree(upstream.repo, upstream.ref, offline=offline), upstream
-            )
-            upstream_latest = _scoped(
-                fetch_tree(upstream.repo, newest, offline=offline), upstream
-            )
+            upstream_pinned = _scoped(fetch_tree(upstream.repo, upstream.ref, offline=offline), upstream)
+            upstream_latest = _scoped(fetch_tree(upstream.repo, newest, offline=offline), upstream)
 
     rows: list[SkillStatus] = []
     for skill in manifest.packs[pack].skills:
@@ -366,9 +359,7 @@ def inspect_pack(
             source_status = "absent" if pinned_source is not None else UNKNOWN
         else:
             recorded = baseline.get(pack, {}).get(skill)
-            source_status = (
-                "new" if recorded is None else "ok" if recorded == source_digest else "changed"
-            )
+            source_status = "new" if recorded is None else "ok" if recorded == source_digest else "changed"
 
         install_status = "skipped"
         if check_installed:
@@ -403,9 +394,9 @@ def inspect_pack(
             else:
                 upstream_status = "ok" if pinned_digest == latest_digest else "changed"
             if show_diff:
+                assert upstream is not None
                 upstream_diff = diff_skill(
-                    pinned_dir, latest_dir,
-                    f"{pack}@{upstream.ref}/{skill}", f"{pack}@{newest}/{skill}",
+                    pinned_dir, latest_dir, f"{pack}@{upstream.ref}/{skill}", f"{pack}@{newest}/{skill}"
                 )
 
         if check_upstream and upstream_latest is not None and pinned_source is not None:
@@ -414,14 +405,12 @@ def inspect_pack(
             else:
                 local_status = "ok" if source_digest == latest_digest else "different"
             if show_diff:
-                local_diff = diff_skill(
-                    latest_dir, source_dir,
-                    f"{pack}@{newest}/{skill}", f"local/{pack}/{skill}",
-                )
+                local_diff = diff_skill(latest_dir, source_dir, f"{pack}@{newest}/{skill}", f"local/{pack}/{skill}")
 
         derived, derived_diff = (
             derived_status(derived_from[skill], offline=offline, show_diff=show_diff)
-            if skill in derived_from else ("skipped", None)
+            if skill in derived_from
+            else ("skipped", None)
         )
 
         rows.append(
@@ -459,9 +448,7 @@ def unmanaged_skills(manifest: SkillManifest) -> list[str]:
     )
 
 
-def write_baseline(
-    manifest: SkillManifest, rows: list[SkillStatus], path: Path = BASELINE_PATH
-) -> bool:
+def write_baseline(manifest: SkillManifest, rows: list[SkillStatus], path: Path = BASELINE_PATH) -> bool:
     """Record current source digests for the packs in `rows`, preserving every
     unselected entry. A pack with any unresolved skill keeps its whole previous
     entry: without its source, a new reviewed identity cannot be asserted."""
@@ -524,8 +511,13 @@ def report(manifest: SkillManifest, rows: list[SkillStatus], extra: list[str]) -
         table.add_column(column, overflow="fold")
     for row in rows:
         table.add_row(
-            row.pack, row.skill, _cell(row.source), _cell(row.install), _cell(row.upstream),
-            _cell(row.derived), _cell(row.local_upstream),
+            row.pack,
+            row.skill,
+            _cell(row.source),
+            _cell(row.install),
+            _cell(row.upstream),
+            _cell(row.derived),
+            _cell(row.local_upstream),
         )
     common.console.print(table)
 
@@ -543,9 +535,11 @@ def report(manifest: SkillManifest, rows: list[SkillStatus], extra: list[str]) -
     if any(row.incomplete() for row in rows):
         warn("Check incomplete: unknown is not a pass")
     for row in rows:
-        for label, diff in (("Upstream changes (pinned -> latest)", row.upstream_diff),
-                            ("Derived-from changes (reviewed -> latest)", row.derived_diff),
-                            ("Local differences (latest -> local)", row.local_diff)):
+        for label, diff in (
+            ("Upstream changes (pinned -> latest)", row.upstream_diff),
+            ("Derived-from changes (reviewed -> latest)", row.derived_diff),
+            ("Local differences (latest -> local)", row.local_diff),
+        ):
             if diff:
                 common.console.print(f"\n{row.pack}/{row.skill}: {label}", markup=False)
                 common.console.print(diff, markup=False, highlight=False, end="")
@@ -555,9 +549,7 @@ def report(manifest: SkillManifest, rows: list[SkillStatus], extra: list[str]) -
 
 
 def _parse(argv: list[str]) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
-        description="Compare installed skills against their pack sources and upstreams",
-    )
+    parser = argparse.ArgumentParser(description="Compare installed skills against their pack sources and upstreams")
     scope = parser.add_mutually_exclusive_group()
     scope.add_argument(
         "--pack",
@@ -579,15 +571,9 @@ def _parse(argv: list[str]) -> argparse.Namespace:
         default=str(SKILL_PACK_CONFIG_PATH),
         help="Path to JSON skill pack config (packs + profiles).",
     )
+    parser.add_argument("--offline", action="store_true", help="Never reach the network; use cached source trees only.")
     parser.add_argument(
-        "--offline",
-        action="store_true",
-        help="Never reach the network; use cached source trees only.",
-    )
-    parser.add_argument(
-        "--no-upstream",
-        action="store_true",
-        help="Skip the upstream comparison (no GitHub API calls).",
+        "--no-upstream", action="store_true", help="Skip the upstream comparison (no GitHub API calls)."
     )
     parser.add_argument(
         "--no-installed",
@@ -600,9 +586,7 @@ def _parse(argv: list[str]) -> argparse.Namespace:
         help="Include whole-package diffs: pinned upstream -> latest, latest -> local source.",
     )
     parser.add_argument(
-        "--update-baseline",
-        action="store_true",
-        help="Record current source fingerprints as reviewed, then exit.",
+        "--update-baseline", action="store_true", help="Record current source fingerprints as reviewed, then exit."
     )
     parser.add_argument("--json", action="store_true", help="Emit findings as JSON.")
     args = parser.parse_args(argv)
@@ -623,11 +607,13 @@ def main(argv: list[str] | None = None) -> int:
         if manifest is None:
             return 1
 
+        packs: tuple[str, ...] | list[str]
         if args.skill_profile is not None:
-            packs = manifest.profiles.get(args.skill_profile.strip())
-            if packs is None:
+            profile_packs = manifest.profiles.get(args.skill_profile.strip())
+            if profile_packs is None:
                 warn(f"Unknown skill profile: {args.skill_profile}")
                 return 1
+            packs = profile_packs
         elif args.pack:
             packs = [name.strip().lower() for name in args.pack]
             unknown = [name for name in packs if name not in manifest.packs]

@@ -7,6 +7,7 @@ import json
 import os
 import shutil
 from pathlib import Path
+from typing import Any, cast
 
 from .common import load_json_object, ok, skip, warn, write_atomic_text
 
@@ -14,23 +15,21 @@ from .common import load_json_object, ok, skip, warn, write_atomic_text
 def _matches(value: object, required: object) -> bool:
     if isinstance(required, dict):
         return isinstance(value, dict) and all(
-            key in value and _matches(value[key], expected)
-            for key, expected in required.items()
+            key in value and _matches(value[key], expected) for key, expected in required.items()
         )
     return type(value) is type(required) and value == required
 
 
-def _merge(data: dict[str, object], template: dict[str, object], path: Path) -> bool:
+def _merge(data: dict[str, object], template: dict[str, dict[str, Any]], path: Path) -> bool:
     key, registrations = next(iter(template.items()))
     name, required = next(iter(registrations.items()))
     entries = data.get(key, {})
     if not isinstance(entries, dict):
-        raise ValueError(f"{path}: {key} must be an object; existing file preserved")
+        raise ValueError(f"{path}: {key} must be an object; existing file preserved")  # noqa: TRY004
     if name in entries:
         if not _matches(entries[name], required):
             raise ValueError(
-                f"{path}: conflicting OMP registration at {key}.{name}; "
-                "existing entry preserved; fix it manually"
+                f"{path}: conflicting OMP registration at {key}.{name}; existing entry preserved; fix it manually"
             )
         return False
     entries[name] = required
@@ -64,19 +63,27 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     parser.add_argument(
-        "--client", action="append", required=True, choices=("pycharm", "t3code"),
+        "--client",
+        action="append",
+        required=True,
+        choices=("pycharm", "t3code"),
         help="Client to configure; repeat to select both",
     )
     parser.add_argument(
-        "--output-dir", type=Path, metavar="PATH",
+        "--output-dir",
+        type=Path,
+        metavar="PATH",
         help="Export pycharm.json/t3code.json into this exact directory instead of editing settings",
     )
     parser.add_argument(
-        "--omp", default="omp", metavar="NAME_OR_PATH",
+        "--omp",
+        default="omp",
+        metavar="NAME_OR_PATH",
         help="OMP executable name or path, resolved with PATH lookup (default: omp)",
     )
     parser.add_argument(
-        "--dry-run", action="store_true",
+        "--dry-run",
+        action="store_true",
         help="Preflight and report changes without writing files, directories or backups",
     )
     args = parser.parse_args(argv)
@@ -91,9 +98,10 @@ def main(argv: list[str] | None = None) -> int:
         destinations: set[Path] = set()
         for client in dict.fromkeys(args.client):
             template_path = Path(__file__).with_name("acp") / f"{client}.json"
-            template = load_json_object(template_path)
-            if not template:
+            loaded_template = load_json_object(template_path)
+            if not loaded_template:
                 raise ValueError(f"{template_path}: missing or invalid packaged ACP template")
+            template = cast("dict[str, dict[str, Any]]", loaded_template)
             if client == "pycharm":
                 template["agent_servers"]["Oh My Pi"]["command"] = command
                 native_path = Path.home() / ".jetbrains" / "acp.json"
@@ -107,12 +115,12 @@ def main(argv: list[str] | None = None) -> int:
                 raise ValueError(f"{path}: selected client destinations resolve to the same file")
             destinations.add(resolved)
             if output_dir is not None:
-                data, changed = template, True
+                data, changed = loaded_template, True
             else:
-                data = load_json_object(path)
-                if data is None:
+                existing = load_json_object(path)
+                if existing is None:
                     return 1
-                changed = _merge(data, template, path)
+                data, changed = existing, _merge(existing, template, path)
             plans.append((path, json.dumps(data, indent=2) + "\n" if changed else None))
 
         for path, content in plans:

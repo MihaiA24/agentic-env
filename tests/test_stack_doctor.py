@@ -10,7 +10,6 @@ from unittest.mock import patch
 from agentic_env import configure_agent_mcps, install_skills_mcps, stack_doctor
 from agentic_env.common import console
 
-
 # Bytes every configurator before 2026-11-20 wrote to ~/.omp/agent/skills/ponytail.
 _PONYTAIL_STUB = """---
 name: ponytail
@@ -54,10 +53,7 @@ class _Host:
         for path in self.mcp_paths:
             path.parent.mkdir(parents=True, exist_ok=True)
             self.write_mcp(path, gated=True)
-        self.agent_config.write_text(
-            configure_agent_mcps._omp_agent_config_text(hooks),
-            encoding="utf-8",
-        )
+        self.agent_config.write_text(configure_agent_mcps._omp_agent_config_text(hooks), encoding="utf-8")
         self.claude_json.write_text(json.dumps({"mcpServers": {}}), encoding="utf-8")
         self.hermes_config.parent.mkdir(parents=True)
         self.hermes_config.write_text(
@@ -71,11 +67,7 @@ class _Host:
 
     @staticmethod
     def write_mcp(
-        path: Path,
-        *,
-        gated: bool,
-        extra: dict[str, object] | None = None,
-        disabled: list[str] | None = None,
+        path: Path, *, gated: bool, extra: dict[str, object] | None = None, disabled: list[str] | None = None
     ) -> None:
         if disabled is None:
             disabled = ["node_repl", *configure_agent_mcps.OMP_EXCLUDED_SERVERS] if gated else []
@@ -95,15 +87,13 @@ class _Host:
             ("agentic_env.install_skills_mcps.AGENT_RULES_PATH", self.agent_rules),
         ):
             stack.enter_context(patch(target, value))
-        stack.enter_context(
-            patch("agentic_env.stack_doctor.cmd_exists", lambda name: name not in missing_commands)
-        )
+        stack.enter_context(patch("agentic_env.stack_doctor.cmd_exists", lambda name: name not in missing_commands))
         stack.enter_context(patch("agentic_env.stack_doctor.cmd_version_at_least", lambda *_: True))
         return stack
 
 
-def _run(host: _Host, **kwargs: object) -> tuple[int, str]:
-    with host.patched(**kwargs), console.capture() as capture:
+def _run(host: _Host, *, missing_commands: tuple[str, ...] = ()) -> tuple[int, str]:
+    with host.patched(missing_commands=missing_commands), console.capture() as capture:
         code = stack_doctor.main([])
     return code, capture.get()
 
@@ -214,7 +204,9 @@ class StackDoctorTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             host = _Host(Path(temp_dir))
             host.claude_json.write_text(
-                json.dumps({"mcpServers": {"lean-ctx": {"command": "lean-ctx", "instructions": "shadow mode: ctx_read"}}}),
+                json.dumps(
+                    {"mcpServers": {"lean-ctx": {"command": "lean-ctx", "instructions": "shadow mode: ctx_read"}}}
+                ),
                 encoding="utf-8",
             )
             code, output = _run(host)
@@ -225,8 +217,7 @@ class StackDoctorTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             host = _Host(Path(temp_dir))
             host.claude_json.write_text(
-                json.dumps({"mcpServers": {"lean-ctx": {"command": "lean-ctx"}}}),
-                encoding="utf-8",
+                json.dumps({"mcpServers": {"lean-ctx": {"command": "lean-ctx"}}}), encoding="utf-8"
             )
             code, output = _run(host)
         self.assertEqual(code, 1)
@@ -236,10 +227,7 @@ class StackDoctorTests(unittest.TestCase):
     def test_node_repl_builtin_must_be_gated(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             host = _Host(Path(temp_dir))
-            host.write_mcp(
-                host.mcp_paths[0], gated=True,
-                disabled=list(configure_agent_mcps.OMP_EXCLUDED_SERVERS),
-            )
+            host.write_mcp(host.mcp_paths[0], gated=True, disabled=list(configure_agent_mcps.OMP_EXCLUDED_SERVERS))
             code, output = _run(host)
         self.assertEqual(code, 1)
         self.assertIn("node_repl gated", output)
@@ -290,7 +278,10 @@ class StackDoctorTests(unittest.TestCase):
             ("  methodOrder: '[handoff, remote, soft]'\n", False),
             ("  methodOrder: [handoff, remote, soft] # ordered fallback\n", True),
             ("  'methodOrder': ['handoff', \"remote\", soft]\n", True),
-            ("  methodOrder: # fallback order\n    - 'handoff' # primary\n    - \"remote\"\n    - soft # final\n", True),
+            (
+                "  methodOrder: # fallback order\n    - 'handoff' # primary\n    - \"remote\"\n    - soft # final\n",
+                True,
+            ),
             ("  methodOrder:\n    - handoff\n    - remote\n    - soft\n", True),
         )
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -309,9 +300,7 @@ class StackDoctorTests(unittest.TestCase):
     def test_skill_store_root_must_be_enabled_without_rewriting_config(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             host = _Host(Path(temp_dir))
-            original = host.agent_config.read_text(encoding="utf-8").replace(
-                "  enableAgentsUser: true\n", ""
-            )
+            original = host.agent_config.read_text(encoding="utf-8").replace("  enableAgentsUser: true\n", "")
             host.agent_config.write_text(original, encoding="utf-8")
             code, output = _run(host)
             self.assertEqual(code, 1)
@@ -319,8 +308,7 @@ class StackDoctorTests(unittest.TestCase):
             self.assertEqual(host.agent_config.read_text(encoding="utf-8"), original)
 
             host.agent_config.write_text(
-                original.replace("skills:\n", "skills:\n  enableAgentsUser: true\n"),
-                encoding="utf-8",
+                original.replace("skills:\n", "skills:\n  enableAgentsUser: true\n"), encoding="utf-8"
             )
             code, _ = _run(host)
             self.assertEqual(code, 0)
@@ -332,36 +320,16 @@ class StackDoctorTests(unittest.TestCase):
             cases = (
                 (
                     template.replace(
-                        "  enableAgentsUser: true\n",
-                        "  enableAgentsUser: false # enableAgentsUser: true\n",
+                        "  enableAgentsUser: true\n", "  enableAgentsUser: false # enableAgentsUser: true\n"
                     ),
                     1,
                 ),
+                (template.replace("  enableAgentsUser: true\n", "  nested:\n    enableAgentsUser: true\n"), 1),
+                (template.replace("  enableAgentsUser: true\n", "  enableAgentsUser: 1\n"), 1),
+                (template.replace("  backend: mnemopi\n", '  backend: "mnemopi" # configured backend\n'), 0),
                 (
                     template.replace(
-                        "  enableAgentsUser: true\n",
-                        "  nested:\n    enableAgentsUser: true\n",
-                    ),
-                    1,
-                ),
-                (
-                    template.replace(
-                        "  enableAgentsUser: true\n",
-                        "  enableAgentsUser: 1\n",
-                    ),
-                    1,
-                ),
-                (
-                    template.replace(
-                        "  backend: mnemopi\n",
-                        '  backend: "mnemopi" # configured backend\n',
-                    ),
-                    0,
-                ),
-                (
-                    template.replace(
-                        "  enableAgentsUser: true\n",
-                        "  enableAgentsUser: true # configured skill root\n",
+                        "  enableAgentsUser: true\n", "  enableAgentsUser: true # configured skill root\n"
                     ),
                     0,
                 ),

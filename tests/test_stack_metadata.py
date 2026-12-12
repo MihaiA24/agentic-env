@@ -4,70 +4,38 @@ import hashlib
 import io
 import tarfile
 import tempfile
-
 import unittest
-from unittest.mock import patch
 from pathlib import Path
+from unittest.mock import patch
 
-from agentic_env import (
-    configure_agent_mcps,
-    install_agents,
-    install_skills_mcps,
-    stack_metadata,
-)
+from agentic_env import configure_agent_mcps, install_agents, install_skills_mcps, stack_metadata
 from agentic_env.common import install_pinned_binary_archive
 from agentic_env.remote_install_contract import validate_remote_contract
 
 
 class StackMetadataTests(unittest.TestCase):
     def test_remote_contracts_are_canonical(self) -> None:
+        assert validate_remote_contract(stack_metadata.AGENTS_INSTALL_REMOTE_CONTRACT, scope="agentic-install-agents")
         assert validate_remote_contract(
-            stack_metadata.AGENTS_INSTALL_REMOTE_CONTRACT,
-            scope="agentic-install-agents",
-        )
-        assert validate_remote_contract(
-            stack_metadata.SKILLS_INSTALL_REMOTE_CONTRACT,
-            scope="agentic-install-skills-mcps",
+            stack_metadata.SKILLS_INSTALL_REMOTE_CONTRACT, scope="agentic-install-skills-mcps"
         )
 
     def test_install_modules_reference_canonical_metadata(self) -> None:
-        assert (
-            install_agents._REMOTE_INSTALL_CONTRACT
-            is stack_metadata.AGENTS_INSTALL_REMOTE_CONTRACT
-        )
-        assert (
-            install_skills_mcps._REMOTE_INSTALL_CONTRACT
-            is stack_metadata.SKILLS_INSTALL_REMOTE_CONTRACT
-        )
+        assert install_agents._REMOTE_INSTALL_CONTRACT is stack_metadata.AGENTS_INSTALL_REMOTE_CONTRACT
+        assert install_skills_mcps._REMOTE_INSTALL_CONTRACT is stack_metadata.SKILLS_INSTALL_REMOTE_CONTRACT
 
-        assert install_agents.HERMES_INSTALL_URL == stack_metadata.HERMES_INSTALL_URL
-        assert (
-            install_agents.OPENAI_CODEX_PACKAGE == stack_metadata.OPENAI_CODEX_PACKAGE
-        )
-        assert install_agents.CLAUDE_INSTALL_URL == stack_metadata.CLAUDE_INSTALL_URL
-        assert (
-            install_skills_mcps.SKILL_AGENT_LOOKUP == stack_metadata.SKILL_AGENT_LOOKUP
-        )
-        assert (
-            install_skills_mcps.SKILL_AGENT_CLI_NAMES
-            == stack_metadata.SKILL_AGENT_CLI_NAMES
-        )
-        assert install_skills_mcps.SKILL_AGENTS == stack_metadata.SKILL_AGENTS
-        assert (
-            install_skills_mcps.SKILLS_CLI_PACKAGE == stack_metadata.SKILLS_CLI_PACKAGE
-        )
-        assert (
-            install_skills_mcps.AGENTMEMORY_NPM_PACKAGE
-            == stack_metadata.AGENTMEMORY_NPM_PACKAGE
-        )
-        assert (
-            install_skills_mcps.CODEBASE_MEMORY_ARCHIVES
-            is stack_metadata.CODEBASE_MEMORY_ARCHIVES
-        )
+        # Inspect the values the installers imported, not their public API.
+        assert install_agents.HERMES_INSTALL_URL == stack_metadata.HERMES_INSTALL_URL  # type: ignore[attr-defined]
+        assert install_agents.OPENAI_CODEX_PACKAGE == stack_metadata.OPENAI_CODEX_PACKAGE  # type: ignore[attr-defined]
+        assert install_agents.CLAUDE_INSTALL_URL == stack_metadata.CLAUDE_INSTALL_URL  # type: ignore[attr-defined]
+        assert install_skills_mcps.SKILL_AGENT_LOOKUP == stack_metadata.SKILL_AGENT_LOOKUP  # type: ignore[attr-defined]
+        assert install_skills_mcps.SKILL_AGENT_CLI_NAMES == stack_metadata.SKILL_AGENT_CLI_NAMES  # type: ignore[attr-defined]
+        assert install_skills_mcps.SKILL_AGENTS == stack_metadata.SKILL_AGENTS  # type: ignore[attr-defined]
+        assert install_skills_mcps.SKILLS_CLI_PACKAGE == stack_metadata.SKILLS_CLI_PACKAGE  # type: ignore[attr-defined]
+        assert install_skills_mcps.AGENTMEMORY_NPM_PACKAGE == stack_metadata.AGENTMEMORY_NPM_PACKAGE  # type: ignore[attr-defined]
+        assert install_skills_mcps.CODEBASE_MEMORY_ARCHIVES is stack_metadata.CODEBASE_MEMORY_ARCHIVES  # type: ignore[attr-defined]
 
-        assert (
-            configure_agent_mcps.AGENT_CHOICES == stack_metadata.CONFIGURE_AGENT_CHOICES
-        )
+        assert configure_agent_mcps.AGENT_CHOICES == stack_metadata.CONFIGURE_AGENT_CHOICES
 
     def test_update_reaches_latest_agents_but_keeps_hermes_pinned(self) -> None:
         for argv, update in ((["--all", "--yes"], False), (["--all", "--update", "--yes"], True)):
@@ -84,23 +52,12 @@ class StackMetadataTests(unittest.TestCase):
                 install.assert_called_once_with(True, update=update)
 
     def test_agent_installers_fetch_latest_except_pinned_hermes(self) -> None:
-        for checkout_exists, branch in (
-            (False, ["--branch", stack_metadata.HERMES_TAG]),
-            (True, []),
-        ):
+        for checkout_exists, branch in ((False, ["--branch", stack_metadata.HERMES_TAG]), (True, [])):
             with (
-                patch(
-                    "agentic_env.install_agents.cmd_version_at_least",
-                    side_effect=[False, True],
-                ),
+                patch("agentic_env.install_agents.cmd_version_at_least", side_effect=[False, True]),
                 patch("agentic_env.install_agents.cmd_exists", return_value=False),
-                patch(
-                    "agentic_env.install_agents._hermes_checkout_exists",
-                    return_value=checkout_exists,
-                ),
-                patch(
-                    "agentic_env.install_agents.run_remote_script", return_value=True
-                ) as remote,
+                patch("agentic_env.install_agents._hermes_checkout_exists", return_value=checkout_exists),
+                patch("agentic_env.install_agents.run_remote_script", return_value=True) as remote,
             ):
                 assert install_agents._install_hermes(True) is True
                 assert remote.call_args.kwargs["interpreter_args"] == [
@@ -111,17 +68,9 @@ class StackMetadataTests(unittest.TestCase):
                 ]
 
     def test_release_archive_contract_covers_supported_hosts(self) -> None:
-        platforms = {
-            ("darwin", "amd64"),
-            ("darwin", "arm64"),
-            ("linux", "amd64"),
-            ("linux", "arm64"),
-        }
+        platforms = {("darwin", "amd64"), ("darwin", "arm64"), ("linux", "amd64"), ("linux", "arm64")}
         assert {key[:2] for key in stack_metadata.CODEBASE_MEMORY_ARCHIVES} == platforms
-        assert {key[2] for key in stack_metadata.CODEBASE_MEMORY_ARCHIVES} == {
-            False,
-            True,
-        }
+        assert {key[2] for key in stack_metadata.CODEBASE_MEMORY_ARCHIVES} == {False, True}
         for _, checksum in stack_metadata.CODEBASE_MEMORY_ARCHIVES.values():
             assert len(checksum) == 64
             int(checksum, 16)
@@ -138,10 +87,7 @@ class StackMetadataTests(unittest.TestCase):
         with (
             tempfile.TemporaryDirectory() as home,
             patch.object(Path, "home", return_value=Path(home)),
-            patch(
-                "agentic_env.common.urllib.request.urlopen",
-                return_value=io.BytesIO(payload),
-            ),
+            patch("agentic_env.common.urllib.request.urlopen", return_value=io.BytesIO(payload)),
         ):
             assert install_pinned_binary_archive(
                 label="tool",

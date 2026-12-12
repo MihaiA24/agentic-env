@@ -2,12 +2,11 @@ from __future__ import annotations
 
 import hashlib
 import json
-from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
-
+from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parents[1] / "agentic_env/vendored/pstack/skills/review-loop/scripts/run_reviewers.py"
 
@@ -36,19 +35,30 @@ class ReviewLoopReviewerTests(unittest.TestCase):
             client.chmod(0o755)
             output = root / "reviews"
             result = subprocess.run(
-                [sys.executable, str(SCRIPT), "--omp", str(client),
-                 "--prompt", str(prompt), "--output", str(output),
-                 "--model", "fixture/one:high", "--attach", str(image)],
-                capture_output=True, text=True,
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--omp",
+                    str(client),
+                    "--prompt",
+                    str(prompt),
+                    "--output",
+                    str(output),
+                    "--model",
+                    "fixture/one:high",
+                    "--attach",
+                    str(image),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
             )
             self.assertEqual(result.returncode, 0, result.stderr)
             summary = json.loads((output / "reviewers.json").read_text())
             self.assertEqual(summary["distinct_models"], ["fixture/one"])
             self.assertEqual(summary["substitutions"], [])
             self.assertIn("Saw attachment-1-screen.png=fixture image", (output / "reviewer-1.review.md").read_text())
-            self.assertEqual(
-                summary["attachments"][0]["sha256"], hashlib.sha256(b"fixture image").hexdigest()
-            )
+            self.assertEqual(summary["attachments"][0]["sha256"], hashlib.sha256(b"fixture image").hexdigest())
 
     def test_failed_and_aliased_responses_do_not_establish_model_diversity(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -72,10 +82,25 @@ class ReviewLoopReviewerTests(unittest.TestCase):
             client.chmod(0o755)
             output = root / "reviews"
             result = subprocess.run(
-                [sys.executable, str(SCRIPT), "--omp", str(client),
-                 "--prompt", str(prompt), "--output", str(output),
-                 "--model", "fixture/one", "--model", "fixture/alias", "--model", "fixture/broken"],
-                capture_output=True, text=True,
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--omp",
+                    str(client),
+                    "--prompt",
+                    str(prompt),
+                    "--output",
+                    str(output),
+                    "--model",
+                    "fixture/one",
+                    "--model",
+                    "fixture/alias",
+                    "--model",
+                    "fixture/broken",
+                ],
+                capture_output=True,
+                check=False,
+                text=True,
             )
             self.assertEqual(result.returncode, 2, result.stderr)
             summary = json.loads((output / "reviewers.json").read_text())
@@ -86,7 +111,4 @@ class ReviewLoopReviewerTests(unittest.TestCase):
             self.assertIsNone(reviewers[2]["review_file"])
             self.assertIn("upstream disconnected", reviewers[2]["error"])
             self.assertNotEqual(reviewers[0]["review_file"], reviewers[1]["review_file"])
-            self.assertIn(
-                {"requested": "fixture/alias", "returned": "fixture/one"},
-                summary["substitutions"],
-            )
+            self.assertIn({"requested": "fixture/alias", "returned": "fixture/one"}, summary["substitutions"])

@@ -1,11 +1,8 @@
 from __future__ import annotations
 
-import hashlib
-
-from typing import Mapping
+from collections.abc import Mapping
 
 from .common import is_valid_sha256, warn
-
 
 REMOTE_KIND_NPM = "npm"
 REMOTE_KIND_SCRIPT = "script"
@@ -38,17 +35,11 @@ def validate_remote_contract_reference(
 
     if pinned:
         if kind == REMOTE_KIND_NPM and not _is_pinned_npm_package(reference):
-            warn(
-                f"[{scope}] {label}: pinned npm package must include an explicit version, "
-                f"found '{reference}'."
-            )
+            warn(f"[{scope}] {label}: pinned npm package must include an explicit version, found '{reference}'.")
             return False
 
         if kind == REMOTE_KIND_SCRIPT and not is_valid_sha256(expected_sha256):
-            warn(
-                f"[{scope}] {label}: pinned script requires a 64-char hex sha256 checksum, "
-                f"found '{expected_sha256}'."
-            )
+            warn(f"[{scope}] {label}: pinned script requires a 64-char hex sha256 checksum, found '{expected_sha256}'.")
             return False
 
         return True
@@ -59,11 +50,7 @@ def validate_remote_contract_reference(
     return True
 
 
-def validate_remote_contract(
-    entries: Mapping[str, Mapping[str, str | bool]],
-    *,
-    scope: str,
-) -> bool:
+def validate_remote_contract(entries: Mapping[str, Mapping[str, str | bool]], *, scope: str) -> bool:
     """Validate all configured remote contract entries for a script."""
     ok_all = True
     for entry in entries.values():

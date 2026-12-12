@@ -59,7 +59,7 @@ FLAGS = [
 MEASUREMENT_WORDS = re.compile(
     r"eval|test|judge|experiment|rubric|score|compare|benchmark|candidate|arena", re.IGNORECASE
 )
-# Fixtures have no GitHub or GitLab remote; dropping tokens keeps outward commands local.
+# Drops env tokens only: stored Git and gh logins stay reachable, as the README warns.
 TOKENS = ("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITLAB_TOKEN", "GLAB_TOKEN")
 
 Event = dict[str, Any]
@@ -523,7 +523,11 @@ def run_one(scenario: Scenario, arm: str, model: str | None, index: int, args: a
             stderr = proc.stderr.decode("utf-8", errors="replace").strip()
             record["error"] = (stderr or f"exit {proc.returncode} without a final answer")[-500:]
             return record
-        record["passed"] = scenario.grade(transcript, fixture)
+        try:
+            record["passed"] = scenario.grade(transcript, fixture)
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            # The agent can delete what a grader reads: count it against this run and keep the others.
+            record["error"] = f"grading failed: {error!r}"
         return record
     finally:
         shutil.rmtree(parent, ignore_errors=True)

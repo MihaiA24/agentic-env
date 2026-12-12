@@ -1,14 +1,16 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 
-
-SCRIPT = Path(__file__).resolve().parents[1] / "agentic_env/vendored/mattpocock/skills/code-review/scripts/review_snapshot.py"
+SCRIPT = (
+    Path(__file__).resolve().parents[1]
+    / "agentic_env/vendored/mattpocock/skills/code-review/scripts/review_snapshot.py"
+)
 
 
 class ReviewSnapshotTests(unittest.TestCase):
@@ -20,15 +22,30 @@ class ReviewSnapshotTests(unittest.TestCase):
 
             def git(*args: str) -> bytes:
                 return subprocess.check_output(
-                    ["git", "-C", str(repo), "-c", "user.name=Snapshot Test",
-                     "-c", "user.email=snapshot@example.invalid", "-c", "commit.gpgsign=false",
-                     "-c", "core.hooksPath=/dev/null", *args], stderr=subprocess.PIPE,
+                    [
+                        "git",
+                        "-C",
+                        str(repo),
+                        "-c",
+                        "user.name=Snapshot Test",
+                        "-c",
+                        "user.email=snapshot@example.invalid",
+                        "-c",
+                        "commit.gpgsign=false",
+                        "-c",
+                        "core.hooksPath=/dev/null",
+                        *args,
+                    ],
+                    stderr=subprocess.PIPE,
                 )
 
-            def snapshot(destination: Path, *args: str) -> subprocess.CompletedProcess:
+            def snapshot(destination: Path, *args: str) -> subprocess.CompletedProcess[str]:
                 return subprocess.run(
                     [sys.executable, str(SCRIPT), *args, "--output", str(destination)],
-                    cwd=repo, capture_output=True, text=True,
+                    cwd=repo,
+                    capture_output=True,
+                    text=True,
+                    check=False,
                 )
 
             git("init", "-q")
@@ -72,10 +89,14 @@ class ReviewSnapshotTests(unittest.TestCase):
             self.assertEqual((output / "tree/tracked.txt").read_text(), "unstaged change\n")
             manifest = json.loads(result.stdout)
             self.assertEqual(manifest["scope"], list(selected))
-            checked = subprocess.run([sys.executable, str(SCRIPT), "--verify", str(output)], capture_output=True)
+            checked = subprocess.run(
+                [sys.executable, str(SCRIPT), "--verify", str(output)], capture_output=True, check=False
+            )
             self.assertEqual(checked.returncode, 0, checked.stderr)
             (output / "tree/tracked.txt").write_text("tampered snapshot\n")
-            checked = subprocess.run([sys.executable, str(SCRIPT), "--verify", str(output)], capture_output=True)
+            checked = subprocess.run(
+                [sys.executable, str(SCRIPT), "--verify", str(output)], capture_output=True, check=False
+            )
             self.assertNotEqual(checked.returncode, 0)
             ref_output = root / "refs"
             result = snapshot(ref_output, "--base", base, "--mode", "refs")

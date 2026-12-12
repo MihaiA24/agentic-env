@@ -42,17 +42,11 @@ class CopySkillTests(unittest.TestCase):
                     source = SCRIPT.parent / pack["source"][2:] / name
                     files = {p.relative_to(source) for p in source.rglob("*") if p.is_file()}
                     installed = destination / name
-                    self.assertEqual(
-                        files,
-                        {p.relative_to(installed) for p in installed.rglob("*") if p.is_file()},
-                    )
+                    self.assertEqual(files, {p.relative_to(installed) for p in installed.rglob("*") if p.is_file()})
                     for relative in files:
+                        self.assertEqual((installed / relative).read_bytes(), (source / relative).read_bytes())
                         self.assertEqual(
-                            (installed / relative).read_bytes(), (source / relative).read_bytes()
-                        )
-                        self.assertEqual(
-                            (installed / relative).stat().st_mode & 0o111,
-                            (source / relative).stat().st_mode & 0o111,
+                            (installed / relative).stat().st_mode & 0o111, (source / relative).stat().st_mode & 0o111
                         )
             self.assertEqual({p.name for p in destination.iterdir()}, expected)
 
@@ -67,9 +61,7 @@ class CopySkillTests(unittest.TestCase):
             unrelated.write_text("Keep me", encoding="utf-8")
             result = self.copy(destination)
             self.assertNotEqual(result.returncode, 0)
-            self.assertEqual(
-                {p.name for p in destination.iterdir()}, {"writing-for-agents", "notes.txt"}
-            )
+            self.assertEqual({p.name for p in destination.iterdir()}, {"writing-for-agents", "notes.txt"})
             self.assertEqual(local_skill.read_text(encoding="utf-8"), "Local edits")
             self.assertEqual(unrelated.read_text(encoding="utf-8"), "Keep me")
 
@@ -99,11 +91,11 @@ class CopySkillTests(unittest.TestCase):
                 raise OSError("rename denied")
             return real_rename(path, target)
 
-        failures = {
-            "copy": patch("shutil.copytree", side_effect=OSError("disk full")),
-            "publish": patch.object(Path, "rename", fail_publish),
-        }
-        for failure, patcher in failures.items():
+        failures = (
+            ("copy", patch("shutil.copytree", side_effect=OSError("disk full"))),
+            ("publish", patch.object(Path, "rename", fail_publish)),
+        )
+        for failure, patcher in failures:
             with self.subTest(failure=failure), tempfile.TemporaryDirectory() as temporary:
                 source = Path(temporary) / "source/demo"
                 source.mkdir(parents=True)

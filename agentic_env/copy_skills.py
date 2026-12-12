@@ -11,9 +11,7 @@ from collections.abc import Collection
 from pathlib import Path
 
 
-def copy_skill_packages(
-    packages: list[Path], destination: Path, replace: Collection[str] = ()
-) -> None:
+def copy_skill_packages(packages: list[Path], destination: Path, replace: Collection[str] = ()) -> None:
     """Preflight every package before copying; overwrite only skills named in `replace`."""
     destination = destination.resolve()
     if not packages:
@@ -33,9 +31,7 @@ def copy_skill_packages(
         if target.exists() and not target.is_dir():
             raise FileExistsError(f"{target}: exists and is not a skill directory")
         if (target.exists() or target.is_symlink()) and package.name not in replace:
-            raise FileExistsError(
-                f"{target}: already exists; choose a destination without this skill"
-            )
+            raise FileExistsError(f"{target}: already exists; choose a destination without this skill")
     destination.mkdir(parents=True, exist_ok=True)
     for package in packages:
         target = destination / package.name
@@ -61,9 +57,7 @@ def copy_skill_packages(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--skills-dir", required=True, type=Path, help="Exact destination skills folder"
-    )
+    parser.add_argument("--skills-dir", required=True, type=Path, help="Exact destination skills folder")
     parser.add_argument(
         "--skill",
         action="append",

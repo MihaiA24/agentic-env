@@ -15,8 +15,7 @@ from typing import Final, Literal
 
 from . import configure_agent_mcps, install_agents, install_skills_mcps, stack_doctor
 from .common import interactive, ok, set_verbose, skip, split_csv, warn
-from .stack_metadata import CONFIGURE_AGENT_CHOICES, SKILL_AGENTS, SKILL_AGENT_LOOKUP
-
+from .stack_metadata import CONFIGURE_AGENT_CHOICES, SKILL_AGENT_LOOKUP, SKILL_AGENTS
 
 _DEFAULT_SKILL_PROFILE = "default"
 _DEFAULT_CONFIG_SERVERS: Final[tuple[str, ...]] = tuple(configure_agent_mcps.MCP_SERVERS.keys())
@@ -95,10 +94,7 @@ def _parse(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--skill-profile",
         default=_DEFAULT_SKILL_PROFILE,
-        help=(
-            "Skill-pack profile name for install-skills-mcps phase. "
-            f"Defaults to '{_DEFAULT_SKILL_PROFILE}'."
-        ),
+        help=(f"Skill-pack profile name for install-skills-mcps phase. Defaults to '{_DEFAULT_SKILL_PROFILE}'."),
     )
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument(
@@ -109,11 +105,7 @@ def _parse(argv: list[str] | None = None) -> argparse.Namespace:
             "installing every CLI and converging the skills."
         ),
     )
-    mode.add_argument(
-        "--yes",
-        action="store_true",
-        help="Never prompt: roster skills this host lacks are not offered.",
-    )
+    mode.add_argument("--yes", action="store_true", help="Never prompt: roster skills this host lacks are not offered.")
     parser.add_argument("--dry-run", action="store_true", help="Show the commands that would run and exit.")
     parser.add_argument("--verbose", action="store_true", help="Show full command output")
     parser.add_argument(
@@ -160,19 +152,12 @@ def _bootstrap_plan(args: argparse.Namespace) -> list[BootstrapPhase] | None:
     if config_servers is None:
         return None
 
-    config_agents = _normalize_values(
-        args.agent,
-        allowed=_DEFAULT_CONFIG_AGENTS,
-        label="agent",
-    )
+    config_agents = _normalize_values(args.agent, allowed=_DEFAULT_CONFIG_AGENTS, label="agent")
     if config_agents is None:
         return None
 
     skill_agents = _normalize_values(
-        args.skill_agent,
-        allowed=_DEFAULT_SKILL_AGENTS,
-        label="skill agent",
-        lookup=SKILL_AGENT_LOOKUP,
+        args.skill_agent, allowed=_DEFAULT_SKILL_AGENTS, label="skill agent", lookup=SKILL_AGENT_LOOKUP
     )
     if skill_agents is None:
         return None
@@ -205,10 +190,7 @@ def _bootstrap_plan(args: argparse.Namespace) -> list[BootstrapPhase] | None:
 
     return [
         BootstrapPhase(
-            name="install-agents",
-            argv=install_args,
-            main=install_agents.main,
-            requested=not args.skip_install_agents,
+            name="install-agents", argv=install_args, main=install_agents.main, requested=not args.skip_install_agents
         ),
         BootstrapPhase(
             name="install-skills",
@@ -217,17 +199,9 @@ def _bootstrap_plan(args: argparse.Namespace) -> list[BootstrapPhase] | None:
             requested=not args.skip_install_skills,
         ),
         BootstrapPhase(
-            name="configure",
-            argv=configure_args,
-            main=configure_agent_mcps.main,
-            requested=not args.skip_configure,
+            name="configure", argv=configure_args, main=configure_agent_mcps.main, requested=not args.skip_configure
         ),
-        BootstrapPhase(
-            name="doctor",
-            argv=[],
-            main=stack_doctor.main,
-            requested=not args.skip_doctor,
-        ),
+        BootstrapPhase(name="doctor", argv=[], main=stack_doctor.main, requested=not args.skip_doctor),
     ]
 
 
@@ -251,7 +225,7 @@ def _run_phase(phase: BootstrapPhase) -> BootstrapPhaseResult:
     try:
         exit_code = phase.main(phase.argv)
         error = None if exit_code == 0 else "phase returned non-zero"
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 — Record a failed phase and still run the later ones.
         error = f"bootstrap phase raised {type(exc).__name__}: {exc}"
     return BootstrapPhaseResult(
         name=phase.name,

@@ -25,7 +25,7 @@ def _merge(data: dict[str, object], template: dict[str, dict[str, Any]], path: P
     name, required = next(iter(registrations.items()))
     entries = data.get(key, {})
     if not isinstance(entries, dict):
-        raise ValueError(f"{path}: {key} must be an object; existing file preserved")  # noqa: TRY004
+        raise TypeError(f"{path}: {key} must be an object; existing file preserved")
     if name in entries:
         if not _matches(entries[name], required):
             raise ValueError(
@@ -115,13 +115,13 @@ def main(argv: list[str] | None = None) -> int:
                 raise ValueError(f"{path}: selected client destinations resolve to the same file")
             destinations.add(resolved)
             if output_dir is not None:
-                data, changed = loaded_template, True
-            else:
-                existing = load_json_object(path)
-                if existing is None:
-                    return 1
-                data, changed = existing, _merge(existing, template, path)
-            plans.append((path, json.dumps(data, indent=2) + "\n" if changed else None))
+                plans.append((path, json.dumps(template, indent=2) + "\n"))
+                continue
+            existing = load_json_object(path)
+            if existing is None:
+                return 1
+            changed = _merge(existing, template, path)
+            plans.append((path, json.dumps(existing, indent=2) + "\n" if changed else None))
 
         for path, content in plans:
             if content is None:

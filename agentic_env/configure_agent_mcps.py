@@ -159,7 +159,7 @@ def _check_existing_mcp_entries(
     if entries is None:
         return None
     if not isinstance(entries, dict):
-        raise ValueError(f"`{key}` block must be an object; fix this file manually")  # noqa: TRY004
+        raise TypeError(f"`{key}` block must be an object; fix this file manually")
     for server in servers:
         if server.name in entries:
             drift = mcp_entry_drift(entries[server.name], server)
@@ -171,7 +171,8 @@ def _check_existing_mcp_entries(
 def add_hermes_servers(data: dict[str, object], servers: list[McpServer]) -> bool:
     """Add missing servers and the required memory provider in place; True when changed.
 
-    Raises ``ValueError`` for drifted entries or a conflicting provider, which are never rewritten."""
+    Raises ``ValueError`` for drifted entries or a conflicting provider, which are never rewritten, and ``TypeError``
+    for a malformed ``mcp_servers`` block."""
     mcp_servers = _check_existing_mcp_entries(data, "mcp_servers", servers)
     for server in servers:
         if not server.hermes_memory_provider:
@@ -284,13 +285,13 @@ def _converge_config(
 ) -> bool:
     """Read, merge in place, validate, write only when changed, then re-read and validate.
 
-    ``merge`` raises ``ValueError`` on drift or malformed blocks; the file is then left untouched."""
+    ``merge`` raises ``TypeError`` or ``ValueError`` on drift or a malformed block; the file is then left untouched."""
     data = load(path)
     if data is None:
         return False
     try:
         changed = merge(data)
-    except ValueError as exc:
+    except (TypeError, ValueError) as exc:
         warn(f"{path}: {exc}")
         return False
     if not validate(data):

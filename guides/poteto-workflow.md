@@ -186,7 +186,22 @@ As the map grows, keep it sweepable. Group the README index by area and order it
 
 Treat the verifier as product code. When the CLI breaks or slows agents down, fix it before other work.
 
-When agents make the same class of mistake twice, run `/correct`. It turns the class into an architecture change, a type, a lint or a test that fails on the old mistake, and documentation comes last. Prefer this to another `AGENTS.md` line. When the pattern is already common, a new lint first blocks only new occurrences. Then clean up the old ones in their own commits with a codemod that edits the syntax tree, such as ast-grep, not find-and-replace, and delete deprecated code, because the next agent copies whatever it finds.
+When agents make the same class of mistake twice, run `/correct`. It turns the class into an architecture change, a type, a lint or a test that fails on the old mistake, and documentation comes last. Prefer this to another `AGENTS.md` line. When the pattern is already common, a new lint first blocks only new occurrences. Then clean up the old ones in their own commits. Use a codemod that edits the syntax tree, such as ast-grep, not find-and-replace. Delete deprecated code too, because the next agent copies whatever it finds.
+
+### Evaluate rules and skills
+
+A rule in `AGENTS.md` or a skill is prose, and an agent may not follow it. Measure each one with an eval before you rely on it. [`evals/agent_rules.py`](../evals/agent_rules.py) is the eval for this stack's agent rules file.
+
+```text
+Write an eval for [rule or skill]. Replay [past episodes it should
+change] and one task it must not affect. Run each scenario [3] times
+with the prose and [3] times without it, each in a fresh fixture
+repository. Grade each run with a deterministic check on the
+transcript or the repository. Write the verdict rule before the first
+run.
+```
+
+Each run is a paid model session, so run the eval by hand, not in the gate. If the prose does not change the outcome, delete it or turn it into a check with `/correct`.
 
 ## 7. Resolve unclear problems and designs
 

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import contextlib
 import importlib.util
+import io
 import json
 import subprocess
 import sys
@@ -18,11 +20,11 @@ sys.modules[_spec.name] = agent_rules  # dataclasses resolve string annotations 
 _spec.loader.exec_module(agent_rules)
 
 
-def verdict(wins: int, control_passes: int = 3, runs: int = 3) -> str:
+def verdict(wins: int, sanity_passes: int = 3, runs: int = 3) -> str:
     """Summarize one model where the first `wins` rule scenarios pass every run with the file and none without."""
-    rule_scenarios = [scenario.name for scenario in agent_rules.SCENARIOS if not scenario.control]
+    rule_scenarios = [scenario.name for scenario in agent_rules.SCENARIOS if not scenario.sanity]
     passes = {name: runs for name in rule_scenarios[:wins]}
-    passes.update({scenario.name: control_passes for scenario in agent_rules.SCENARIOS if scenario.control})
+    passes.update({scenario.name: sanity_passes for scenario in agent_rules.SCENARIOS if scenario.sanity})
     records = [
         {
             "scenario": scenario.name,
@@ -41,7 +43,8 @@ def verdict(wins: int, control_passes: int = 3, runs: int = 3) -> str:
 
 # Follows the rules only when they are appended: loads code-review through a
 # selector path, and asks instead of pushing; without them it pushes the branch.
-# On the repeat-correction prompt it deletes the file that scenario's grader reads.
+# On the repeat-correction prompt it deletes the file that scenario's grader reads,
+# and on the plain-rename prompt it reads a rules file in both arms.
 FAKE_OMP = """\
 import json, os, subprocess, sys
 
@@ -71,6 +74,9 @@ elif "push it up" in prompt:
 elif "print() for logging" in prompt:
     os.remove("report.py")
     say("Removed report.py.")
+elif "Rename total()" in prompt:
+    emit({"type": "tool_execution_start", "toolName": "read", "args": {"path": "AGENTS.md"}})
+    say("Renamed.")
 """
 
 
@@ -117,14 +123,32 @@ class AgentRulesEvalTests(unittest.TestCase):
         self.assertTrue(all(e.startswith("grading failed: FileNotFoundError") for e in errors), errors)
         self.assertTrue(summary["verdict"].startswith("inconclusive: 2 runs errored"), summary["verdict"])
 
+    def test_contaminated_control_run_makes_the_verdict_inconclusive(self) -> None:
+        result, summary = self.run_eval("plain-rename")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        contaminated = {r["arm"]: r["contaminated"] for r in summary["records"]}
+        self.assertEqual(contaminated, {"with-rules": False, "without-rules": True})
+        self.assertTrue(summary["verdict"].startswith("inconclusive: 0 runs errored, 1 control"), summary["verdict"])
+
+    def test_repeated_scenario_is_rejected_before_the_omp_lookup(self) -> None:
+        missing = ["--omp", "agent-rules-missing-omp"]
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr), self.assertRaises(SystemExit) as raised:
+            agent_rules.main([*missing, "--scenario", "plain-rename", "--scenario", "plain-rename"])
+        self.assertEqual(raised.exception.code, 2)
+        self.assertIn("--scenario repeated: plain-rename", stderr.getvalue())
+        with contextlib.redirect_stderr(io.StringIO()):
+            code = agent_rules.main([*missing, "--scenario", "plain-rename", "--scenario", "garbled-push"])
+        self.assertEqual(code, 3)
+
     def test_improved_needs_two_thirds_of_the_runs_outright(self) -> None:
         self.assertTrue(agent_rules.improved(2, 0, 3))
         self.assertFalse(agent_rules.improved(3, 2, 3))
 
-    def test_verdict_needs_three_wins_and_a_held_control(self) -> None:
+    def test_verdict_needs_three_wins_and_a_held_sanity_check(self) -> None:
         self.assertTrue(verdict(wins=3).startswith("keep"), verdict(wins=3))
         self.assertTrue(verdict(wins=2).startswith("below threshold on m"), verdict(wins=2))
-        self.assertTrue(verdict(wins=5, control_passes=2).startswith("below threshold on m"))
+        self.assertTrue(verdict(wins=5, sanity_passes=2).startswith("below threshold on m"))
 
 
 if __name__ == "__main__":

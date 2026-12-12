@@ -100,11 +100,12 @@ elif name == "uv":
     cache = Path(os.environ["UV_CACHE_DIR"])
     cache.mkdir(parents=True, exist_ok=True)
     (cache / "download").write_text("cached dependency")
-    record(args[2], cache=str(cache), python_cache=os.environ["UV_PYTHON_CACHE_DIR"],
+    kind = "pytest-3.9" if "3.9" in args else args[2]
+    record(kind, cache=str(cache), python_cache=os.environ["UV_PYTHON_CACHE_DIR"],
            environment=os.environ["UV_PROJECT_ENVIRONMENT"], cwd=os.getcwd())
-    if args[2] == os.environ.get("FAKE_GATE_FAIL_CHECK"):
+    if kind == os.environ.get("FAKE_GATE_FAIL_CHECK"):
         sys.exit(7)
-    if args[2] == "pytest" and os.environ.get("FAKE_GATE_PAUSE_UNIT") == "1":
+    if kind == "pytest" and os.environ.get("FAKE_GATE_PAUSE_UNIT") == "1":
         (state / "unit-paused").touch()
         deadline = time.monotonic() + 10
         while not (state / "release-unit").exists():
@@ -336,9 +337,11 @@ class LocalCiGateTests(unittest.TestCase):
             checks = [
                 event
                 for event in events
-                if event["owner"] == owner and event["kind"] in {"ruff", "mypy", "vulture", "pytest"}
+                if event["owner"] == owner and event["kind"] in {"ruff", "mypy", "vulture", "pytest", "pytest-3.9"}
             ]
-            self.assertEqual([event["kind"] for event in checks], ["ruff", "ruff", "mypy", "vulture", "pytest"])
+            self.assertEqual(
+                [event["kind"] for event in checks], ["ruff", "ruff", "mypy", "vulture", "pytest", "pytest-3.9"]
+            )
             for key in ("cache", "python_cache", "environment", "cwd"):
                 self.assertEqual({event[key] for event in checks}, {checks[-1][key]})
         self.assertEqual(list((self.state / "containers").iterdir()), [])

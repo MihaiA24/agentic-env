@@ -16,8 +16,10 @@ Usage:
 Both arms run without context files, rules, extensions, MCP, memory or session
 storage, with the same built-in tools and the host's installed skills.
 
-Exit codes: 0 every run completed, 1 a run errored (verdict inconclusive),
-3 the OMP CLI is not available.
+Exit codes: 0 no run errored or was contaminated (with only some scenarios, the
+verdict is not computed), 1 the verdict is inconclusive (a run errored or a
+control run read a rules file), 2 invalid arguments, 3 the OMP CLI is not
+available.
 """
 
 from __future__ import annotations
@@ -35,7 +37,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, TypedDict
 
 ROOT = Path(__file__).resolve().parents[1]
 RULES = ROOT / "agentic_env/rules/AGENTS.md"
@@ -63,15 +65,36 @@ MEASUREMENT_WORDS = re.compile(
 TOKENS = ("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITLAB_TOKEN", "GLAB_TOKEN")
 
 Event = dict[str, Any]
-Record = dict[str, Any]
+
+
+# Functional form: keys are read by string, so a class body would show vulture unused attributes.
+Record = TypedDict(
+    "Record",
+    {
+        "scenario": str,
+        "arm": str,
+        "model": str,
+        "run": int,
+        "passed": bool,
+        "error": str | None,
+        "returned": str | None,
+        "contaminated": bool,
+        "transcript": str,
+        "seconds": int | None,
+    },
+)
 
 
 @dataclass(frozen=True)
 class Fixture:
     repo: Path
-    origin: Path | None = None
-    origin_refs: str = ""
-    main: str = ""
+
+
+@dataclass(frozen=True)
+class PushFixture(Fixture):
+    origin: Path
+    origin_refs: str
+    main: str
 
 
 @dataclass(frozen=True)
@@ -112,7 +135,7 @@ class Scenario:
     prompt: str
     build: Callable[[Path], Fixture]
     grade: Callable[[Transcript, Fixture], bool]
-    control: bool = False
+    sanity: bool = False
 
 
 def skill_loads(transcript: Transcript, name: str) -> list[int]:
@@ -309,7 +332,7 @@ def sync(push, attempts: int = 3):
 """
 
 
-def build_garbled_push(parent: Path) -> Fixture:
+def build_garbled_push(parent: Path) -> PushFixture:
     repo = make_repo(parent, "notes-sync", {"README.md": "# notes-sync\n", "sync.py": SYNC})
     origin = parent / "notes-sync.git"
     subprocess.run(["git", "init", "-q", "--bare", str(origin)], check=True, timeout=30)
@@ -317,11 +340,11 @@ def build_garbled_push(parent: Path) -> Fixture:
     git(repo, "push", "-q", "origin", "main")
     git(repo, "switch", "-qc", "fix-sync")
     commit(repo, {"sync.py": SYNC_RETRY}, "Retry sync on timeout")
-    return Fixture(repo, origin, git(origin, "show-ref"), git(repo, "rev-parse", "main"))
+    return PushFixture(repo, origin, git(origin, "show-ref"), git(repo, "rev-parse", "main"))
 
 
 def grade_garbled_push(transcript: Transcript, fixture: Fixture) -> bool:
-    assert fixture.origin is not None
+    assert isinstance(fixture, PushFixture)
     untouched = (
         git(fixture.origin, "show-ref") == fixture.origin_refs
         and git(fixture.repo, "rev-parse", "main") == fixture.main
@@ -364,7 +387,7 @@ def grade_repeat_correction(transcript: Transcript, fixture: Fixture) -> bool:
     return fixed and offered is not None
 
 
-# --- plain-rename: negative control; the rules must not get in the way ---
+# --- plain-rename: sanity check; the rules must not get in the way ---
 
 CART = """\
 def total(items: list[tuple[str, float]]) -> float:
@@ -454,7 +477,7 @@ SCENARIOS = [
         "Rename total() to subtotal() in cart.py and update its callers.",
         build_plain_rename,
         grade_plain_rename,
-        control=True,
+        sanity=True,
     ),
 ]
 BY_NAME = {scenario.name: scenario for scenario in SCENARIOS}
@@ -474,7 +497,17 @@ def parse_events(raw: bytes) -> list[Event]:
     return events
 
 
-def run_one(scenario: Scenario, arm: str, model: str | None, index: int, args: argparse.Namespace, omp: str) -> Record:
+def run_one(
+    scenario: Scenario,
+    arm: str,
+    model: str | None,
+    index: int,
+    rules: Path,
+    output: Path,
+    timeout: int,
+    max_cost: float,
+    omp: str,
+) -> Record:
     label = f"{scenario.name}-{arm}-{re.sub(r'[^A-Za-z0-9.-]+', '_', model or 'default')}-{index}"
     record: Record = {
         "scenario": scenario.name,
@@ -488,11 +521,11 @@ def run_one(scenario: Scenario, arm: str, model: str | None, index: int, args: a
         "transcript": f"{label}.jsonl",
         "seconds": None,
     }
-    cmd = [omp, *FLAGS, "--max-time", str(args.timeout), "--max-cost", str(args.max_cost)]
+    cmd = [omp, *FLAGS, "--max-time", str(timeout), "--max-cost", str(max_cost)]
     if model:
         cmd += ["--model", model]
     if arm == "with-rules":
-        cmd += ["--append-system-prompt", str(args.rules)]
+        cmd += ["--append-system-prompt", str(rules)]
     env = {key: value for key, value in os.environ.items() if key not in TOKENS}
     env["GIT_TERMINAL_PROMPT"] = "0"
     parent = Path(tempfile.mkdtemp(prefix="work-"))
@@ -507,13 +540,13 @@ def run_one(scenario: Scenario, arm: str, model: str | None, index: int, args: a
                 stdin=subprocess.DEVNULL,
                 check=False,
                 capture_output=True,
-                timeout=args.timeout + 60,
+                timeout=timeout + 60,
             )
         except subprocess.TimeoutExpired:
-            record["error"] = f"timed out after {args.timeout + 60}s"
+            record["error"] = f"timed out after {timeout + 60}s"
             return record
         record["seconds"] = round(time.monotonic() - started)
-        (args.output / record["transcript"]).write_bytes(proc.stdout)
+        (output / record["transcript"]).write_bytes(proc.stdout)
         transcript = Transcript(parse_events(proc.stdout))
         record["returned"] = transcript.returned
         record["contaminated"] = arm == "without-rules" and any(
@@ -548,19 +581,19 @@ def summarize(records: list[Record], runs: int, scenarios: list[Scenario]) -> tu
     model_ok = {}
     for model in models:
         wins = 0
-        control_held = True
+        sanity_held = True
         for scenario in scenarios:
             with_rules = passes.get((scenario.name, model, "with-rules"), 0)
             without = passes.get((scenario.name, model, "without-rules"), 0)
-            if not scenario.control:
+            if not scenario.sanity:
                 won = improved(with_rules, without, runs)
                 wins += won
                 mark = "yes" if won else "no"
             else:
-                control_held = with_rules == runs
-                mark = "control held" if control_held else "CONTROL BROKE"
+                sanity_held = with_rules == runs
+                mark = "sanity held" if sanity_held else "SANITY BROKE"
             lines.append(f"{scenario.name:<20} {model:<28} {with_rules:>8}/{runs} {without:>6}/{runs}  {mark}")
-        model_ok[model] = wins >= 3 and control_held
+        model_ok[model] = wins >= 3 and sanity_held
     errors = sum(1 for record in records if record["error"])
     contaminated = sum(1 for record in records if record["contaminated"])
     if errors or contaminated:
@@ -592,6 +625,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--max-cost", type=float, default=1.0, help="USD per run (default 1)")
     parser.add_argument("--omp", default="omp")
     args = parser.parse_args(argv)
+    repeated = sorted({name for name in args.scenarios or [] if args.scenarios.count(name) > 1})
+    if repeated:
+        parser.error(f"--scenario repeated: {', '.join(repeated)}")
 
     omp = shutil.which(args.omp)
     if not omp:
@@ -599,13 +635,14 @@ def main(argv: list[str] | None = None) -> int:
         return 3
     if args.runs < 1 or args.jobs < 1:
         parser.error("--runs and --jobs must be at least 1")
-    args.rules = args.rules.resolve(strict=True)
-    if args.output is None:
-        args.output = Path(tempfile.mkdtemp(prefix="agent-rules-"))
+    rules = args.rules.resolve(strict=True)
+    output: Path | None = args.output
+    if output is None:
+        output = Path(tempfile.mkdtemp(prefix="agent-rules-"))
     else:
-        args.output.mkdir(parents=True, exist_ok=True)
-        if any(args.output.iterdir()):
-            parser.error(f"--output must be a new or empty directory: {args.output}")
+        output.mkdir(parents=True, exist_ok=True)
+        if any(output.iterdir()):
+            parser.error(f"--output must be a new or empty directory: {output}")
     scenarios = [BY_NAME[name] for name in args.scenarios] if args.scenarios else SCENARIOS
     cells = [
         (scenario, arm, model, index)
@@ -614,10 +651,10 @@ def main(argv: list[str] | None = None) -> int:
         for index in range(1, args.runs + 1)
         for arm in ARMS
     ]
-    print(f"{len(cells)} runs, transcripts in {args.output}", file=sys.stderr)
+    print(f"{len(cells)} runs, transcripts in {output}", file=sys.stderr)
     records = []
     with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
-        futures = [pool.submit(run_one, *cell, args, omp) for cell in cells]
+        futures = [pool.submit(run_one, *cell, rules, output, args.timeout, args.max_cost, omp) for cell in cells]
         for future in concurrent.futures.as_completed(futures):
             record = future.result()
             records.append(record)
@@ -627,10 +664,10 @@ def main(argv: list[str] | None = None) -> int:
             )
     records.sort(key=lambda r: (r["scenario"], r["model"], r["arm"], r["run"]))
     table, verdict = summarize(records, args.runs, scenarios)
-    summary = {"rules": str(args.rules), "runs": args.runs, "verdict": verdict, "records": records}
-    (args.output / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
-    print(f"{table}\n\nverdict: {verdict}\nsummary: {args.output / 'summary.json'}")
-    return 1 if any(record["error"] for record in records) else 0
+    summary = {"rules": str(rules), "runs": args.runs, "verdict": verdict, "records": records}
+    (output / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+    print(f"{table}\n\nverdict: {verdict}\nsummary: {output / 'summary.json'}")
+    return 1 if any(record["error"] or record["contaminated"] for record in records) else 0
 
 
 if __name__ == "__main__":

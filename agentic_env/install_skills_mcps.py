@@ -1205,7 +1205,7 @@ def _prune_dropped(manifest: SkillManifest, lock: skill_lock.SkillLock) -> tuple
             omp_paths = _installed_paths(name, configure_agent_mcps.OMP_SKILL_ROOTS)
             if not paths and not omp_paths and entry is None:
                 continue
-            reason = None
+            links = None
             if entry is None:
                 reason = "no skills lock record"
             elif not _from_pack(manifest, entry):
@@ -1214,15 +1214,15 @@ def _prune_dropped(manifest: SkillManifest, lock: skill_lock.SkillLock) -> tuple
                 reason = f"cannot verify unchanged canonical folder {folder}"
             elif any(path.parent.resolve() != folder.parent for path in omp_paths):
                 reason = "an independent copy or link is installed in an OMP/Pi skills root"
-            elif (links := _managed_links(folder, paths)) is None:
+            else:
                 reason = "an independent copy or link is installed"
-            if reason is not None:
+                links = _managed_links(folder, paths)
+            if links is None:
                 warn(f"{name}: left the roster but kept: {reason}. Review the installed paths manually")
                 continue
         except (OSError, RuntimeError, UnicodeError) as exc:
             warn(f"{name}: left the roster but kept: cannot verify installation ({exc})")
             continue
-        assert links is not None
 
         try:
             for link in links:

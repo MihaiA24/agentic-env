@@ -167,14 +167,14 @@ def add_hermes_servers(data: dict[str, object], servers: list[McpServer]) -> boo
     """Add missing servers and the required memory provider in place; True when changed.
 
     Raises ``ValueError`` for drifted entries or a conflicting provider, which are never rewritten, and ``TypeError``
-    for a malformed ``mcp_servers`` block."""
+    for a malformed block."""
     mcp_servers = _check_existing_mcp_entries(data, "mcp_servers", servers)
     for server in servers:
         if not server.hermes_memory_provider:
             continue
         memory = data.get("memory")
         if memory is not None and not isinstance(memory, dict):
-            raise ValueError("`memory` block must be an object; fix this file manually")
+            raise TypeError("`memory` block must be an object; fix this file manually")
         current = memory.get("provider") if isinstance(memory, dict) else None
         if current is not None and current != server.hermes_memory_provider:
             raise ValueError(
@@ -237,13 +237,13 @@ def validate_hermes_config(
 def _merge_omp_mcp(path: Path, data: dict[str, object], *, remove: tuple[str, ...], gate: tuple[str, ...]) -> bool:
     """Gate and drop names in parsed ``mcp.json`` data; True when changed.
 
-    Raises ``ValueError`` for malformed blocks, which are never rewritten."""
+    Raises ``TypeError`` for malformed blocks, which are never rewritten."""
     mcp_servers = data.get("mcpServers")
     if mcp_servers is not None and not isinstance(mcp_servers, dict):
-        raise ValueError("`mcpServers` block must be an object; fix this file manually")
+        raise TypeError("`mcpServers` block must be an object; fix this file manually")
     disabled = data.get("disabledServers")
     if disabled is not None and not isinstance(disabled, list):
-        raise ValueError("`disabledServers` block must be a list")
+        raise TypeError("`disabledServers` block must be a list")
     changed = False
 
     if mcp_servers is None:
@@ -319,9 +319,8 @@ def configure_hermes(servers: list[McpServer], *, dry_run: bool) -> bool:
 
 
 # MCP servers deliberately absent from OMP; stale pre-existing entries are removed on converge
-# and the names stay in `disabledServers` so OMP's import of another agent's config
-# (~/.claude.json, ~/.codex/config.toml) cannot mount them either. lean-ctx is Rejected
-# stack-wide (ADR-0009).
+# and the names stay in `disabledServers`, which hides them from every MCP source OMP reads,
+# project files included. lean-ctx is Rejected stack-wide (ADR-0009).
 OMP_EXCLUDED_SERVERS = {
     "agentmemory": "ADR-0006: Mnemopi owns narrative memory on OMP",
     "lean-ctx": "ADR-0009: lean-ctx removed from the stack",

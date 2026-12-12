@@ -58,15 +58,17 @@ The talk reports the results on her team's agent app: 11,000 pull requests shipp
 The post lists the techniques from the talk in seven layers: codebase shape, static analysis, testing, formal methods, runtime, the feedback loop, and agent judgment. Most of them turn agent judgment into deterministic checks. Rules, skills, prompts and code review are left for what no tool can decide.
 
 - **Evaluate the prose.** Rules and skills must be evaluated to show that they improve outcomes. This repository evaluates its agent rules file with [`evals/agent_rules.py`](../evals/agent_rules.py): each scenario runs with the file and without it, and deterministic checks grade the runs. Its skills have no eval yet.
+- **Make the right thing the easy thing.** Types that make illegal states unrepresentable turn a misuse into a compile error, and `/correct` prefers a type or an architecture change to a lint rule. Deep modules with clear boundaries leave an agent less to get wrong, and `/codebase-design` designs them. → [Step 1](poteto-workflow.md#add-static-guardrails), [step 6](poteto-workflow.md#6-keep-the-verifier-sharp), and [step 7](poteto-workflow.md#7-resolve-unclear-problems-and-designs)
 - **Static analysis includes a formatter and dead-code detection.** Agents copy code that nothing calls as readily as live code. → [Step 1](poteto-workflow.md#add-static-guardrails)
 - **Favour integration and end-to-end tests over unit tests.** Step 3's checks run a whole scenario and compare it with an approved expected result, as golden tests do. → [Step 3](poteto-workflow.md#3-add-checks-and-approve-them-with-a-fresh-agent)
 - **Mutation testing shows whether a test catches a bug.** In step 3 the fresh agent breaks the product code once for each check, which is mutation testing by hand. → [Step 3](poteto-workflow.md#3-add-checks-and-approve-them-with-a-fresh-agent)
 - **Codemods edit the syntax tree.** A repository-wide cleanup uses a tool such as ast-grep, not find-and-replace. → [Step 6](poteto-workflow.md#6-keep-the-verifier-sharp)
-- **The rest stays out.** Formal methods, property-based and differential testing, and runtime checks in production are not installed, for the reasons in [what the talk adds](#what-the-talk-adds).
+- **The feedback loop makes the checks usable by agents.** Step 1 runs every static check from one command, locally and in CI. For each environment the machine cannot provide, the verifier proposes a way to recreate it, such as a container image, a VM, or an emulator. Each parallel agent gets its own checkout, ports, profile, and data. → [Step 1](poteto-workflow.md#add-static-guardrails), [step 2](poteto-workflow.md#2-create-the-verifier-and-its-cli), and [step 5](poteto-workflow.md#5-build-with-the-verifier)
+- **The rest stays out.** This stack does not install formal methods, fuzzing, or property-based, model-based, differential, or contract tests. It also leaves out deterministic simulation, record and replay, hermetic builds, and the runtime layer: assertions in production, observability, feature flags, and canary releases. Add the ones your product needs. [What the talk adds](#what-the-talk-adds) describes the ones from the talk.
 
 ## What this stack uses instead
 
-| In the articles and talk | In this stack |
+| In the articles, talk, and post | In this stack |
 |---|---|
 | `/poteto-mode` and its playbooks | The prompt names the skill, and [skill routing](skill-routing.md) helps you pick it |
 | `/control-app` | The `/verify-<app>` skill you generate in step 2. It stays model-invocable so that agents load it through the step 4 `AGENTS.md` rule. Her example verifier is manual-only. |

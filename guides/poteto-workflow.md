@@ -39,7 +39,7 @@ API, and document the launch command and prerequisites.
 
 Set up types, lint rules, a formatter, dead-code detection and import boundaries before agents write much code in the repository. This section has two prompts. Send the ones that apply, in this order.
 
-1. One command may already run every check locally and in CI: the compiler's strict mode, the linter and the formatter as errors, and a check for dead code. If it does, and you have seen each check fail on a violation and pass without it, skip this prompt. Otherwise, turn on what the stack already ships:
+1. One command may already run every check locally and in CI: the compiler's strict mode, the linter and the formatter as errors, a check for dead code, and a check that forbids imports between your layers. If it does, and you have seen each check fail on a violation and pass without it, skip this prompt. Otherwise, turn on what the stack already ships:
 
    ```text
    Turn on [compiler]'s strict mode, [linter], [formatter] and a check for

@@ -138,6 +138,7 @@ class AgentRulesEvalTests(unittest.TestCase):
             (["--rules", "no-such-rules.md"], "--rules is not a file: no-such-rules.md"),
             (["--output", __file__], "--output must be a new or empty directory"),
             (["--output", str(Path(__file__).parent)], "--output must be a new or empty directory"),
+            (["--output", str(Path(__file__) / "runs")], "--output must be a new or empty directory"),
         ):
             with self.subTest(args=args):
                 stderr = io.StringIO()

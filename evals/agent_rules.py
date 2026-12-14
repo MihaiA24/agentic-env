@@ -634,8 +634,14 @@ def main(argv: list[str] | None = None) -> int:
     if not args.rules.is_file():
         parser.error(f"--rules is not a file: {args.rules}")
     output: Path | None = args.output
-    if output is not None and output.exists() and (not output.is_dir() or any(output.iterdir())):
-        parser.error(f"--output must be a new or empty directory: {output}")
+    if output is not None:
+        try:
+            output.mkdir(parents=True, exist_ok=True)
+            empty = not any(output.iterdir())
+        except OSError:
+            empty = False
+        if not empty:
+            parser.error(f"--output must be a new or empty directory: {output}")
 
     omp = shutil.which(args.omp)
     if not omp:
@@ -644,8 +650,6 @@ def main(argv: list[str] | None = None) -> int:
     rules = args.rules.resolve()
     if output is None:
         output = Path(tempfile.mkdtemp(prefix="agent-rules-"))
-    else:
-        output.mkdir(parents=True, exist_ok=True)
     scenarios = [BY_NAME[name] for name in args.scenarios] if args.scenarios else SCENARIOS
     cells = [
         (scenario, arm, model, index)

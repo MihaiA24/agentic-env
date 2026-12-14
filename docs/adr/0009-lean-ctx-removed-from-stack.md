@@ -1,7 +1,7 @@
 # ADR 0009: lean-ctx removed from the stack
 
 ## Status
-Accepted 2026-09-02. Closes parked Q-F(a): `lean-ctx` leaves the managed stack on every harness, not only OMP.
+Accepted 2026-09-02. Closes parked Q-F(a): `lean-ctx` leaves the managed stack on every harness, not only OMP. The doctor no longer reads `~/.claude.json` (2026-11-29 amendment below).
 
 ## Context
 The semantic-search gate (option 1 below) dropped `lean-ctx` from OMP on 2026-08-11 but kept it installed, pinned, checksummed, smoke-tested, and updated for the secondary agents. Containment failed twice on this host:
@@ -18,6 +18,8 @@ Remove `lean-ctx` from the stack: installer, pin/checksum table, update step, sk
 - A reinstall pointer in `stack_metadata.py`: if a need arises, reinstall at **3.10.0 or newer** (lossless-read default), never 3.9.x.
 
 `agentic-stack-doctor` checks the invariant: no `lean-ctx` in `mcpServers`, no read-interception prose in any config OMP loads (including `~/.claude.json`), no `lean-ctx` skill in an OMP-loaded skill root.
+
+**Amendment (2026-11-29):** the OMP floor is 19.3.0, the first release that reads neither another agent's user config nor the legacy `~/.pi/agent` root. The claude-import path no longer exists, so the doctor checks `~/.omp/agent/mcp.json`, OMP's native skill root and the canonical store, and no longer reads `~/.claude.json`. `agentic-configure-agent-mcps` still keeps `lean-ctx` in `disabledServers` on both OMP roots.
 
 ## Considered options
 1. **Gate `lean-ctx` to semantic search on OMP and keep full wiring on the secondary agents** — taken 2026-08-05, dropped 2026-08-11. Option 5 had kept `ctx_shell`, `ctx_read`, `ctx_search` and `ctx_execute` by call share, but call share is usage, not benefit. Every tool except semantic search (`ctx_search(action=semantic)`) has an OMP-native equivalent that is prompt-cache-stable and feeds OMP's anchor store, and compression gave OMP nothing: payload reduction does not predict billed cost (r = 0.15 over 2,848 runs, arXiv:2607.12161), a compressor reaches at most the ~11.2% new-input slice of the bill, and Headroom measured +48.4%. OMP's `mcp.json` has no per-tool filter, so the gate was server-side: an OMP-native entry shadowing the `~/.claude.json` import, launched with `LEAN_CTX_TOOL_PROFILE=minimal` and `LEAN_CTX_DISABLED_TOOLS=ctx_read,ctx_shell,ctx_glob,ctx_tree,ctx_call` (`ctx_call` is the any-tool gateway), so `tools/list` returned only `ctx_search`. A prose mandate was not used: repeated 3×, it measured 15.6% adherence. The fallback, fixed before data existed, fired on 2026-08-11: 1 semantic call since 2026-07-28 against a threshold of 5. `lean-ctx` left OMP, `"lean-ctx"` went into `disabledServers`, and exploratory search fell back to `grep`, LSP and scout subagents. The secondary agents kept full wiring, which is what failed twice above.

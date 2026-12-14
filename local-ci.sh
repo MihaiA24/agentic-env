@@ -85,8 +85,9 @@ export GITHUB_SHA="$sha" COMPOSE_PROJECT_NAME="$project" SKIP_INSTALL=0
 export UV_CACHE_DIR="$host_uv" UV_PYTHON_CACHE_DIR="$host_cache/python-downloads" \
   UV_PROJECT_ENVIRONMENT="$work/venv"
 sh ./check.sh
-uv run --frozen pytest -q -p no:cacheprovider tests .agents/skills/verify-agentic-env/test_smoke.py
+uv run --frozen pytest -q -p no:cacheprovider
 # The verifier runs on the host's python3 (3.9 on macOS); mypy cannot target 3.9, so run its smoke test there.
+# pytest 9 dropped Python 3.9, so this leg pins an 8.x release outside uv.lock.
 uv run --no-project --python 3.9 --with pytest==8.4.2 pytest -q -p no:cacheprovider \
   .agents/skills/verify-agentic-env/test_smoke.py
 bun test omp/hooks/

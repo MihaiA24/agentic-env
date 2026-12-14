@@ -132,6 +132,8 @@ class AgentRulesEvalTests(unittest.TestCase):
 
     def test_invalid_arguments_are_rejected_before_the_omp_lookup(self) -> None:
         missing = ["--omp", "agent-rules-missing-omp"]
+        temp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (temp / "link").symlink_to(temp / "absent")
         for args, message in (
             (["--scenario", "plain-rename", "--scenario", "plain-rename"], "--scenario repeated: plain-rename"),
             (["--runs", "0"], "--runs and --jobs must be at least 1"),
@@ -139,6 +141,7 @@ class AgentRulesEvalTests(unittest.TestCase):
             (["--output", __file__], "--output must be a new or empty directory"),
             (["--output", str(Path(__file__).parent)], "--output must be a new or empty directory"),
             (["--output", str(Path(__file__) / "runs")], "--output must be a new or empty directory"),
+            (["--output", str(temp / "link")], "--output must be a new or empty directory"),
         ):
             with self.subTest(args=args):
                 stderr = io.StringIO()
@@ -147,8 +150,11 @@ class AgentRulesEvalTests(unittest.TestCase):
                 self.assertEqual(raised.exception.code, 2)
                 self.assertIn(message, stderr.getvalue())
         with contextlib.redirect_stderr(io.StringIO()):
-            code = agent_rules.main([*missing, "--scenario", "plain-rename", "--scenario", "garbled-push"])
+            code = agent_rules.main(
+                [*missing, "--scenario", "plain-rename", "--scenario", "garbled-push", "--output", str(temp / "new")]
+            )
         self.assertEqual(code, 3)
+        self.assertFalse((temp / "new").exists())
 
     def test_improved_needs_two_thirds_of_the_runs_outright(self) -> None:
         self.assertTrue(agent_rules.improved(2, 0, 3))

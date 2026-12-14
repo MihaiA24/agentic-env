@@ -636,11 +636,12 @@ def main(argv: list[str] | None = None) -> int:
     output: Path | None = args.output
     if output is not None:
         try:
-            output.mkdir(parents=True, exist_ok=True)
-            empty = not any(output.iterdir())
-        except OSError:
-            empty = False
-        if not empty:
+            # Check without writing, so a missing OMP (exit 3) leaves no directory behind.
+            nearest = next(path for path in (output, *output.parents) if os.path.lexists(path))
+            usable = nearest.is_dir() and (nearest != output or not any(output.iterdir()))
+        except OSError as exc:
+            parser.error(f"--output: {exc}")
+        if not usable:
             parser.error(f"--output must be a new or empty directory: {output}")
 
     omp = shutil.which(args.omp)
@@ -650,6 +651,11 @@ def main(argv: list[str] | None = None) -> int:
     rules = args.rules.resolve()
     if output is None:
         output = Path(tempfile.mkdtemp(prefix="agent-rules-"))
+    else:
+        try:
+            output.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            parser.error(f"--output: {exc}")
     scenarios = [BY_NAME[name] for name in args.scenarios] if args.scenarios else SCENARIOS
     cells = [
         (scenario, arm, model, index)

@@ -97,6 +97,7 @@ KEPT: dict[str, tuple[str, ...]] = {
         "(OMP: `read skill://prototype`; Hermes: `skill_view prototype`)",
         "(OMP: `read skill://research`; Hermes: `skill_view research`)",
         "write nothing to the tracker until they approve",
+        "Wait for explicit authorization to assign it; naming a ticket is not approval to write.",
         "write nothing until they approve",
         "only when the user has authorised it",
         "Never open a PR for it",

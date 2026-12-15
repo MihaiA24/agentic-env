@@ -398,6 +398,35 @@ class LocalCiGateTests(unittest.TestCase):
         self.assertTrue((evidence / "debian.log").is_file())
         self.assertTrue((evidence / "arch.log").is_file())
 
+    def test_failed_attestation_copy_keeps_evidence(self) -> None:
+        self._assert_publication_failure("cp")
+
+    def test_failed_attestation_rename_keeps_evidence(self) -> None:
+        self._assert_publication_failure("mv")
+
+    def _assert_publication_failure(self, command: str) -> None:
+        attestation = self.repo / "local-ci.attestation"
+        attestation.write_bytes(b"prior record\n")
+        failed = self.bin / command
+        failed.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+        failed.chmod(0o755)
+        result = subprocess.run(
+            ["/bin/sh", str(self.repo / SCRIPT.name)],
+            env=self.environment,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=10,
+        )
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertNotIn("All checks passed", result.stdout)
+        self.assertEqual(attestation.read_bytes(), b"prior record\n")
+        self.assertEqual(list(self.repo.glob(".local-ci.attestation.*")), [])
+        evidence = Path(next(event["cwd"] for event in self.events() if event["kind"] == "pytest")).parent
+        self.assertIn(str(evidence), result.stderr)
+        self.assertIn("tree ", (evidence / attestation.name).read_text())
+        self.assertTrue((evidence / "debian.log").is_file())
+
     def test_static_failure_stops_before_tests_and_attestation(self) -> None:
         result = subprocess.run(
             ["/bin/sh", str(self.repo / SCRIPT.name)],

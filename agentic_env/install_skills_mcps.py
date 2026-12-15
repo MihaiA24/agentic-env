@@ -1107,17 +1107,19 @@ def _managed_collisions(
             key = path.name.lower() if exact else _skill_match_key(path.name)
             if key not in wanted:
                 continue
+            reason = "the native lock does not establish ownership of this destination"
             if entry := records.get(path.name):
-                # The canonical package is checked separately, even when an agent links to it.
-                if not canonical_root and path.is_symlink():
-                    target = canonical / path.name
-                    if not target.is_symlink() and os.path.realpath(path) == str(target):
+                try:
+                    # Check the canonical package separately, even when an agent links to it.
+                    if not canonical_root and path.is_symlink():
+                        target = canonical / path.name
+                        if not target.is_symlink() and os.path.realpath(path) == str(target):
+                            continue
+                    elif skill_lock.matches_record(path, entry):
                         continue
-                elif skill_lock.matches_record(path, entry):
-                    continue
-            warn(
-                f"{path}: kept existing skill because the native lock does not establish ownership of this destination"
-            )
+                except (OSError, UnicodeError) as exc:
+                    reason = f"ownership could not be verified ({exc})"
+            warn(f"{path}: kept existing skill because {reason}")
             collisions.setdefault(key, set()).update(affected_agents)
     return collisions
 

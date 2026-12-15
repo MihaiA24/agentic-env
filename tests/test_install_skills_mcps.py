@@ -897,6 +897,40 @@ class ConvergeTests(unittest.TestCase):
         )
         self.assertEqual(path.read_bytes(), invalid)
 
+    def test_unverifiable_store_package_does_not_block_other_refreshes(self) -> None:
+        record = {"source": self.manifest.source("local"), "skillFolderHash": _FIXTURE_TREE_ID}
+        self.write_lock({"tdd": record, "grilling": record})
+        package = _skill_fixture(self.store / "tdd")
+        os.mkfifo(package / "pipe")
+        _skill_fixture(self.store / "grilling")
+
+        with patch.object(install_skills_mcps, "warn") as warn:
+            self.assertEqual(self.converge(prompt=False), (1, {"local": ["grilling"]}))
+        self.assertTrue((package / "pipe").is_fifo())
+        self.assertIn(str(package / "pipe"), " ".join(call.args[0] for call in warn.call_args_list))
+
+    def test_unreadable_agent_copy_blocks_only_that_agent(self) -> None:
+        source = self.manifest.source("local")
+        self.write_lock({"tdd": {"source": source, "skillFolderHash": _FIXTURE_FOLDER_HASH}})
+        copy = _skill_fixture(self.root / "claude" / "skills" / "tdd")
+        read_bytes = Path.read_bytes
+
+        def read_file(path: Path) -> bytes:
+            if path == copy / "SKILL.md":
+                raise PermissionError("access denied")
+            return read_bytes(path)
+
+        with (
+            patch.object(Path, "read_bytes", read_file),
+            patch.object(install_skills_mcps, "_install_skill_package", return_value=True) as install,
+            patch.object(install_skills_mcps, "warn") as warn,
+        ):
+            self.assertTrue(install_skills_mcps._install_skills(self.manifest, {"local": ["tdd"]}, ("claude", "codex")))
+        install.assert_called_once_with(source, ["tdd"], ("codex",))
+        diagnostics = " ".join(call.args[0] for call in warn.call_args_list)
+        self.assertIn(str(copy), diagnostics)
+        self.assertIn("access denied", diagnostics)
+
     def test_untracked_selected_destinations_skip_only_those_skills(self) -> None:
         canonical = _skill_fixture(self.store / "tdd")
         agent_root = self.root / "claude" / "skills"

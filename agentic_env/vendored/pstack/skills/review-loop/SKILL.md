@@ -133,7 +133,7 @@ Stop on the first of:
 
 ## Effects
 
-In a fix loop, fixes go to the working tree after findings. In findings-only mode, checks, scope discovery and the review itself leave the candidate unchanged. Write prompts and reports outside the checkout. Commit per round, push, or edit a PR description only when the request names that step.
+In a fix loop, fixes go to the working tree after findings. In findings-only mode, checks, scope discovery, and the review itself leave the candidate unchanged. Write prompts and reports outside the checkout. Commit per round, push, or edit a PR description only when the request names that step.
 
 ## Report
 

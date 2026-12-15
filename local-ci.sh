@@ -158,6 +158,13 @@ if ! git diff --quiet --no-ext-diff --ignore-submodules=none "$sha" HEAD -- . ":
   echo "Checks passed for $sha, but HEAD changed. Attestation and logs kept in $work" >&2
   exit 1
 fi
-cp "$work/$ATTESTATION" ".$ATTESTATION.$$" && mv -f ".$ATTESTATION.$$" "$ATTESTATION"
+if ! pending=$(mktemp ".$ATTESTATION.XXXXXX") ||
+   [ -d "$ATTESTATION" ] ||
+   ! cp -p "$work/$ATTESTATION" "$pending" ||
+   ! mv -f "$pending" "$ATTESTATION"; then
+  echo "Could not publish $ATTESTATION. Attestation and logs kept in $work" >&2
+  [ -z "$pending" ] || rm -f "$pending"
+  exit 1
+fi
 chmod -R u+w "$work" && rm -rf "$work"
 echo "All checks passed. Commit it: git add $ATTESTATION && git commit -m 'chore: attest local checks'"

@@ -22,7 +22,6 @@ from rich.table import Table
 from . import configure_agent_mcps as cfg
 from . import install_skills_mcps
 from .common import cmd_exists, cmd_version_at_least, console, load_json_object
-from .skill_lock import CANONICAL_SKILL_ROOT
 from .stack_metadata import STACK_VERSION_FLOORS
 
 SECONDARY_AGENTS = ("hermes", "claude", "codex", "agentmemory")
@@ -217,7 +216,7 @@ def _check_agent_rules() -> list[Check]:
 
 def _check_skills() -> list[Check]:
     native = (cfg.OMP_SKILL_ROOTS[0],)
-    stale = [*cfg.excluded_descriptors((*native, CANONICAL_SKILL_ROOT)), *cfg.retired_descriptors(native)]
+    stale = [*cfg.excluded_descriptors(native), *cfg.retired_descriptors(native)]
     copies = cfg.omp_store_copies()
     return [
         Check(

@@ -18,7 +18,7 @@ Requires the `omp` CLI on `PATH`, whichever harness drives, and the `code-review
 
 Read the gate from the request. The user's numbers win.
 
-If the request or calling recipe says findings only, report only or no edits, keep the candidate unchanged. Run one review round, validate the findings and report them without applying fixes.
+If the request or calling recipe says findings only, report only, or no edits, keep the candidate unchanged. Run one review round. Validate each finding. Report the findings without applying fixes.
 
 | The request says | Mode | Gate |
 | --- | --- | --- |

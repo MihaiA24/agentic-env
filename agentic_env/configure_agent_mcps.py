@@ -350,11 +350,11 @@ _LEGACY_DESCRIPTOR_HASHES = {
 RETIRED_DESCRIPTORS = ("ponytail",)
 
 
-def excluded_descriptors(roots: tuple[Path, ...]) -> list[Path]:
-    """Find excluded descriptors, including unowned ones for diagnosis."""
+def excluded_descriptors(native_roots: tuple[Path, ...]) -> list[Path]:
+    """Find excluded descriptors in the native roots and the shared store, regardless of ownership."""
     return [
         path
-        for root in dict.fromkeys(roots)
+        for root in dict.fromkeys((*native_roots, CANONICAL_SKILL_ROOT))
         for name in OMP_EXCLUDED_SERVERS
         if ((path := root / name) / "SKILL.md").is_file()
     ]
@@ -410,7 +410,7 @@ def _remove_descriptors(paths: list[Path], *, dry_run: bool) -> bool:
 
 
 def remove_excluded_descriptors(*, dry_run: bool) -> bool:
-    return _remove_descriptors(excluded_descriptors((*OMP_SKILL_ROOTS, CANONICAL_SKILL_ROOT)), dry_run=dry_run)
+    return _remove_descriptors(excluded_descriptors(OMP_SKILL_ROOTS), dry_run=dry_run)
 
 
 def remove_retired_descriptors(agents: list[str], *, dry_run: bool) -> bool:

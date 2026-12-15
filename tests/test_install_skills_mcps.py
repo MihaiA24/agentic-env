@@ -10,6 +10,7 @@ import select
 import shlex
 import shutil
 import struct
+import subprocess
 import sys
 import tempfile
 import termios
@@ -503,6 +504,25 @@ class InstallSkillsMcpsTests(unittest.TestCase):
             self.assertEqual(backup.readlink(), missing)
             self.assertFalse(missing.exists())
 
+    def test_rules_install_refuses_a_fifo_backup_without_waiting_for_a_writer(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp) / ".agents" / "AGENTS.md"
+            target.parent.mkdir()
+            target.write_bytes(b"Personal rules\n")
+            backup = target.with_name("AGENTS.md.agentic-env.bak")
+            os.mkfifo(backup)
+            result = subprocess.run(
+                [sys.executable, "-m", "agentic_env.install_skills_mcps", "--agent-rules", "--yes"],
+                env={**os.environ, "HOME": temp},
+                capture_output=True,
+                check=False,
+                timeout=5,
+            )
+            self.assertEqual(result.returncode, 1)
+            self.assertIn(backup.name.encode(), (result.stdout + result.stderr).replace(b"\n", b""))
+            self.assertTrue(backup.is_fifo())
+            self.assertEqual(target.read_bytes(), b"Personal rules\n")
+
     def test_directory_install_copies_assets_and_refuses_collisions_before_writing(self) -> None:
         manifest = install_skills_mcps.load_skill_manifest(install_skills_mcps.SKILL_PACK_CONFIG_PATH)
         assert manifest is not None
@@ -768,7 +788,7 @@ class ConvergeTests(unittest.TestCase):
             ) as install,
         ):
             status = install_skills_mcps._converge(self.manifest, self.plan(), prompt=prompt)
-        return status, {pack: names for pack, names, _ in install.call_args.args[1]} if install.called else {}
+        return status, {pack: names for pack, _, names, _ in install.call_args.args[1]} if install.called else {}
 
     def test_manifest_dropped_skills_must_have_left_every_roster(self) -> None:
         base = {"packs": [{"name": "p", "source": "owner/p#v1", "skills": ["tdd"]}]}
@@ -904,6 +924,70 @@ class ConvergeTests(unittest.TestCase):
         self.assertEqual(untracked.readlink(), missing)
         self.assertFalse(skill_lock.lock_path().exists())
 
+    def test_whole_pack_checks_only_discovered_names_and_splits_by_target(self) -> None:
+        personal = _skill_fixture(self.store / "my_skill")
+        claude = _skill_fixture(self.root / "claude" / "skills" / "my-skill")
+        self.manifest.packs["open"] = install_skills_mcps.SkillPack("open", "owner/open", "Open", ())
+        with (
+            patch.object(install_skills_mcps, "_discover_skills", return_value=("owner/open", ["My Skill", "free"])),
+            patch.object(install_skills_mcps, "_install_skill_package", return_value=True) as install,
+            patch.object(install_skills_mcps, "warn") as warn,
+        ):
+            self.assertTrue(install_skills_mcps._install_skills(self.manifest, {"open": []}, ("claude", "codex")))
+            install.assert_any_call("owner/open", ["My Skill"], ("codex",))
+            install.assert_any_call("owner/open", ["free"], ("claude", "codex"))
+            self.assertEqual(install.call_count, 2)
+            self.assertNotIn(str(personal), " ".join(call.args[0] for call in warn.call_args_list))
+        self.assertIn(b"Body", (claude / "SKILL.md").read_bytes())
+
+    def test_native_discovery_never_forwards_a_wildcard_over_a_personal_package(self) -> None:
+        personal = _skill_fixture(self.store / "tdd")
+        self.manifest.packs["open"] = install_skills_mcps.SkillPack("open", "./pack", "Open", ())
+        runner = self.root / "skills-cli"
+        runner.write_text(
+            f"#!{sys.executable}\n"
+            "import os, sys\n"
+            "from pathlib import Path\n"
+            "if '--global' in sys.argv or os.environ.get('SKILLS_NO_CONFIG') != '1': sys.exit(1)\n"
+            "Path('skills-lock.json').write_bytes(Path(__file__).with_name('result').read_bytes())\n",
+            encoding="utf-8",
+        )
+        runner.chmod(0o755)
+        result = self.root / "result"
+        with (
+            patch.object(install_skills_mcps, "_skills_cli", return_value=[str(runner)]),
+            patch.object(install_skills_mcps, "_install_skill_package", return_value=True) as install,
+        ):
+            entry = {"source": "./pack", "sourceType": "local", "computedHash": _FIXTURE_FOLDER_HASH}
+            for payload in (
+                b"{}",
+                b"invalid",
+                b'{"version":2,"skills":{}}',
+                b'{"version":2,"skills":{"free":null}}',
+                b'{"version":2,"skills":{"free":{}}}',
+                json.dumps({"version": 2, "skills": {"free": {**entry, "computedHash": "bad"}}}).encode(),
+                json.dumps({"version": 2, "skills": {"*": entry}}).encode(),
+                json.dumps({"version": 2, "skills": {"free\0x": entry}}).encode(),
+                json.dumps({"version": 99, "skills": {"free": entry}}).encode(),
+            ):
+                with self.subTest(payload=payload):
+                    result.write_bytes(payload)
+                    self.assertFalse(install_skills_mcps._install_skills(self.manifest, {"open": []}, ("codex",)))
+                    install.assert_not_called()
+            for version in (1, 2):
+                result.write_text(
+                    json.dumps({"version": version, "skills": {"tdd": entry, "free": entry}}), encoding="utf-8"
+                )
+                self.assertFalse(install_skills_mcps._install_skills(self.manifest, {"open": ["*"]}, ("codex",)))
+                install.assert_called_once_with(self.manifest.source("open"), ["free"], ("codex",))
+                install.reset_mock()
+            self.assertIn(b"Body", (personal / "SKILL.md").read_bytes())
+            self.manifest.packs["open"] = install_skills_mcps.SkillPack("open", "owner/open#main", "Open", ())
+            remote = {**entry, "source": "owner/open", "sourceType": "github", "commit": _FIXTURE_TREE_ID}
+            result.write_text(json.dumps({"version": 2, "skills": {"free": remote}}), encoding="utf-8")
+            self.assertTrue(install_skills_mcps._install_skills(self.manifest, {"open": []}, ("codex",)))
+            install.assert_called_once_with(f"owner/open#{_FIXTURE_TREE_ID}", ["free"], ("codex",))
+
     def test_lock_record_alone_does_not_own_a_store_package(self) -> None:
         # A Claude-only install records the skill without writing the store.
         self.write_lock({"tdd": {"source": self.manifest.source("local")}})
@@ -923,15 +1007,18 @@ class ConvergeTests(unittest.TestCase):
             self.assertIn(str(personal), " ".join(call.args[0] for call in warn.call_args_list))
             self.assertEqual((personal / "SKILL.md").read_bytes(), b"Personal store package\n")
 
-            # An agent link into the store shows the native CLI installed it.
+            # A manual link does not prove that the CLI wrote the canonical package.
             (claude / "tdd").symlink_to(personal, target_is_directory=True)
-            self.assertEqual(install_skills_mcps._converge(self.manifest, self.plan(), prompt=False), 0)
-            install.assert_called_once_with(self.manifest.source("local"), ["tdd"], ("claude",))
+            self.assertEqual(install_skills_mcps._converge(self.manifest, self.plan(), prompt=False), 1)
+            self.write_lock({"tdd": {"source": self.manifest.source("local"), "skillFolderHash": _FIXTURE_FOLDER_HASH}})
+            self.assertEqual(install_skills_mcps._converge(self.manifest, self.plan(), prompt=False), 1)
+            install.assert_not_called()
+            self.assertEqual((personal / "SKILL.md").read_bytes(), b"Personal store package\n")
+            self.assertEqual((claude / "tdd").readlink(), personal)
 
     def test_tracked_canonical_refresh_keeps_untracked_agent_entry_out_of_picker_or_write(self) -> None:
-        self.write_lock({"tdd": {"source": self.manifest.source("local")}})
+        self.write_lock({"tdd": {"source": self.manifest.source("local"), "skillFolderHash": _FIXTURE_FOLDER_HASH}})
         canonical = _skill_fixture(self.store / "tdd")
-        (canonical / "SKILL.md").write_bytes(b"Local edits to a managed canonical install\n")
         claude = self.root / "claude" / "skills"
         claude.mkdir(parents=True)
         (claude / "tdd").symlink_to(canonical, target_is_directory=True)

@@ -10,6 +10,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 SCRIPT = Path(__file__).resolve().parents[1] / "evals/agent_rules.py"
 _spec = importlib.util.spec_from_file_location("agent_rules", SCRIPT)
@@ -21,7 +22,7 @@ _spec.loader.exec_module(agent_rules)
 
 
 def verdict(wins: int, sanity_passes: int = 3, runs: int = 3) -> str:
-    """Summarize one model where the first `wins` rule scenarios pass every run with the file and none without."""
+    """Run the same model twice. Each slot wins the first `wins` rule scenarios independently."""
     rule_scenarios = [scenario.name for scenario in agent_rules.SCENARIOS if not scenario.sanity]
     passes = {name: runs for name in rule_scenarios[:wins]}
     passes.update({scenario.name: sanity_passes for scenario in agent_rules.SCENARIOS if scenario.sanity})
@@ -29,12 +30,14 @@ def verdict(wins: int, sanity_passes: int = 3, runs: int = 3) -> str:
         {
             "scenario": scenario.name,
             "model": "m",
+            "model_slot": slot,
             "arm": arm,
             "passed": arm == "with-rules" and index < passes.get(scenario.name, 0),
             "error": None,
             "contaminated": False,
         }
         for scenario in agent_rules.SCENARIOS
+        for slot in (1, 2)
         for arm in ("with-rules", "without-rules")
         for index in range(runs)
     ]
@@ -81,14 +84,15 @@ elif "Rename total()" in prompt:
 
 
 class AgentRulesEvalTests(unittest.TestCase):
-    def run_eval(self, *scenarios: str) -> tuple[subprocess.CompletedProcess[str], Any]:
+    def run_eval(self, *scenarios: str, models: tuple[str, ...] = ()) -> tuple[subprocess.CompletedProcess[str], Any]:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             omp = root / "omp-fake"
             omp.write_text(f"#!{sys.executable}\n{FAKE_OMP}", encoding="utf-8")
             omp.chmod(0o755)
-            output = root / "results"
+            output = root / "missing" / ".." / "nested" / "results"
             selection = [flag for name in scenarios for flag in ("--scenario", name)]
+            selection.extend(flag for model in models for flag in ("--model", model))
             result = subprocess.run(
                 [sys.executable, str(SCRIPT), "--omp", str(omp), "--output", str(output), "--runs", "1", *selection],
                 check=False,
@@ -96,7 +100,8 @@ class AgentRulesEvalTests(unittest.TestCase):
                 text=True,
                 timeout=120,
             )
-            summary = output / "summary.json"
+            self.assertFalse((root / "missing").exists())
+            summary = root / "nested" / "results" / "summary.json"
             self.assertTrue(summary.exists(), result.stderr)
             return result, json.loads(summary.read_text(encoding="utf-8"))
 
@@ -115,6 +120,23 @@ class AgentRulesEvalTests(unittest.TestCase):
         )
         self.assertTrue(summary["verdict"].startswith("not computed"), summary["verdict"])
 
+    def test_repeated_and_similarly_named_models_keep_distinct_transcripts(self) -> None:
+        result, summary = self.run_eval("merge-question", models=("m/a", "m:a", "m/a"))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(len({record["transcript"] for record in summary["records"]}), 6)
+        self.assertTrue(all(record["error"] is None for record in summary["records"]))
+        self.assertEqual(result.stdout.count("1/1"), 3)
+        for stream in (result.stdout, result.stderr):
+            self.assertIn("m/a [slot 1]", stream)
+            self.assertIn("m/a [slot 3]", stream)
+
+    def test_default_model_aliases_get_the_same_slot_labels_in_progress_and_summary(self) -> None:
+        result, _ = self.run_eval("merge-question", models=("", "default"))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for stream in (result.stdout, result.stderr):
+            self.assertIn("default [slot 1]", stream)
+            self.assertIn("default [slot 2]", stream)
+
     def test_grading_error_marks_the_run_and_keeps_the_summary(self) -> None:
         result, summary = self.run_eval("repeat-correction")
         self.assertEqual(result.returncode, 1, result.stderr)
@@ -131,17 +153,29 @@ class AgentRulesEvalTests(unittest.TestCase):
         self.assertTrue(summary["verdict"].startswith("inconclusive: 0 runs errored, 1 control"), summary["verdict"])
 
     def test_invalid_arguments_are_rejected_before_the_omp_lookup(self) -> None:
-        missing = ["--omp", "agent-rules-missing-omp"]
         temp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        missing = ["--omp", str(temp / "absent")]
         (temp / "link").symlink_to(temp / "absent")
+        previous = temp / "previous"
+        previous.mkdir()
+        evidence = previous / "summary.json"
+        evidence.write_text("original", encoding="utf-8")
+        readonly = temp / "readonly"
+        readonly.mkdir(mode=0o555)
         for args, message in (
             (["--scenario", "plain-rename", "--scenario", "plain-rename"], "--scenario repeated: plain-rename"),
             (["--runs", "0"], "--runs and --jobs must be at least 1"),
             (["--rules", "no-such-rules.md"], "--rules is not a file: no-such-rules.md"),
             (["--output", __file__], "--output must be a new or empty directory"),
+            (["--output", str(evidence / ".." / "fresh")], "--output must be a new or empty directory"),
+            (["--output", str(temp / "link" / ".." / "fresh")], "--output must be a new or empty directory"),
             (["--output", str(Path(__file__).parent)], "--output must be a new or empty directory"),
             (["--output", str(Path(__file__) / "runs")], "--output must be a new or empty directory"),
             (["--output", str(temp / "link")], "--output must be a new or empty directory"),
+            (["--output", str(temp / "link" / "runs")], "--output must be a new or empty directory"),
+            (["--output", str(temp / "missing" / ".." / "previous")], "--output must be a new or empty directory"),
+            (["--output", str(readonly)], "--output directory is not writable"),
+            (["--output", str(readonly / "nested" / "results")], "--output directory is not writable"),
         ):
             with self.subTest(args=args):
                 stderr = io.StringIO()
@@ -149,12 +183,82 @@ class AgentRulesEvalTests(unittest.TestCase):
                     agent_rules.main([*missing, *args])
                 self.assertEqual(raised.exception.code, 2)
                 self.assertIn(message, stderr.getvalue())
+        self.assertFalse((temp / "missing").exists())
+        self.assertEqual(evidence.read_text(encoding="utf-8"), "original")
+
+    def test_missing_omp_leaves_valid_nested_output_uncreated(self) -> None:
+        temp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (temp / "target" / "child").mkdir(parents=True)
+        (temp / "link").symlink_to(temp / "target" / "child")
+        # Lexically cancelling link/.. would hit this file rather than target/new.
+        (temp / "new").touch()
+        output = temp / "link" / ".." / "new" / "results"
+        scenarios = ["--scenario", "plain-rename", "--scenario", "garbled-push"]
         with contextlib.redirect_stderr(io.StringIO()):
-            code = agent_rules.main(
-                [*missing, "--scenario", "plain-rename", "--scenario", "garbled-push", "--output", str(temp / "new")]
-            )
+            code = agent_rules.main(["--omp", str(temp / "absent"), *scenarios, "--output", str(output)])
         self.assertEqual(code, 3)
-        self.assertFalse((temp / "new").exists())
+        self.assertFalse((temp / "target" / "new").exists())
+        empty = temp / "empty"
+        empty.mkdir()
+        with contextlib.redirect_stderr(io.StringIO()):
+            code = agent_rules.main(["--omp", str(temp / "absent"), "--output", str(temp / "missing" / ".." / "empty")])
+        self.assertEqual(code, 3)
+        self.assertFalse((temp / "missing").exists())
+
+    def test_timeout_keeps_partial_transcript(self) -> None:
+        output = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        settings = agent_rules.RunSettings(agent_rules.RULES, output, 60, 1.0, sys.executable)
+        scenario = agent_rules.Scenario("slow", "prompt", agent_rules.Fixture, lambda *_: False)
+        partial = b'{"type":"message_start"}\n'
+        timeout = subprocess.TimeoutExpired("omp", 120, partial, b"connection closed\n" + b"retry\n" * 100)
+        with patch.object(agent_rules.subprocess, "run", side_effect=timeout):
+            record = agent_rules.run_one(settings, scenario, "with-rules", None, 1, 1)
+        self.assertIn("timed out", record["error"])
+        self.assertIn("connection closed", record["error"])
+        self.assertEqual((output / record["transcript"]).read_bytes(), partial)
+
+    def test_output_populated_during_omp_lookup_is_not_used(self) -> None:
+        output = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        evidence = output / "transcript.jsonl"
+
+        def lookup(_name: str) -> str:
+            evidence.write_text("original", encoding="utf-8")
+            return sys.executable
+
+        stderr = io.StringIO()
+        with (
+            patch.object(agent_rules.shutil, "which", lookup),
+            patch.object(agent_rules, "run_one", side_effect=AssertionError("paid run started")),
+            contextlib.redirect_stderr(stderr),
+            self.assertRaises(SystemExit) as raised,
+        ):
+            agent_rules.main(["--output", str(output)])
+        self.assertEqual(raised.exception.code, 2)
+        self.assertIn("--output must be a new or empty directory", stderr.getvalue())
+        self.assertEqual(evidence.read_text(encoding="utf-8"), "original")
+        self.assertFalse((output / "summary.json").exists())
+
+    def test_output_must_allow_file_creation_before_runs_start(self) -> None:
+        output = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        stderr = io.StringIO()
+        with (
+            patch.object(Path, "open", side_effect=PermissionError("write denied")),
+            patch.object(agent_rules, "run_one", side_effect=AssertionError("paid run started")),
+            contextlib.redirect_stderr(stderr),
+            self.assertRaises(SystemExit) as raised,
+        ):
+            agent_rules.main(["--omp", sys.executable, "--output", str(output)])
+        self.assertEqual(raised.exception.code, 2)
+        self.assertIn("--output: write denied", stderr.getvalue())
+
+    def test_existing_transcript_is_not_replaced_when_a_run_starts(self) -> None:
+        output = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        evidence = output / "merge-question-with-rules-default-1.jsonl"
+        evidence.write_bytes(b"original")
+        settings = agent_rules.RunSettings(agent_rules.RULES, output, 60, 1.0, sys.executable)
+        record = agent_rules.run_one(settings, agent_rules.BY_NAME["merge-question"], "with-rules", None, 1, 1)
+        self.assertIn("--output", record["error"])
+        self.assertEqual(evidence.read_bytes(), b"original")
 
     def test_improved_needs_two_thirds_of_the_runs_outright(self) -> None:
         self.assertTrue(agent_rules.improved(2, 0, 3))

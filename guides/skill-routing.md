@@ -185,7 +185,7 @@ Invoke `/maintain-verification-skill` separately. It checks the feature map agai
 
 ## Add static guardrails once
 
-Before agents write much code, make one command run every static check, locally and in CI. The checks are the compiler's strict mode, the linter, the formatter, dead-code detection, and import boundaries, all as errors. Then run `/correct` for each misuse you have already corrected agents on, naming the replacement; a ban takes no disable comment. [Add static guardrails](poteto-workflow.md#add-static-guardrails) has both prompts.
+Before agents write much code, make one command run every static check, locally and in CI. The checks are the compiler's strict mode, the linter, the formatter, dead-code detection, and import boundaries, all as errors. Then run `/correct` for each misuse you have already corrected an agent on. Name the replacement. Block disable comments for rules that ban a pattern. [Add static guardrails](poteto-workflow.md#add-static-guardrails) has both prompts.
 
 ## Vet performance numbers before you use them
 

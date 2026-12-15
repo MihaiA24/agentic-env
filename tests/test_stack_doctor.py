@@ -114,6 +114,14 @@ class StackDoctorTests(unittest.TestCase):
         self.assertIn("not in disabledServers", output)
         self.assertIn(stack_doctor.FIX_CONFIGURE, output)
 
+    def test_excluded_descriptor_in_the_canonical_store_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            host = _Host(Path(temp_dir).resolve())
+            _skill(host.skill_store, "codebase-memory-mcp")
+            code, output = _run(host)
+            self.assertEqual(code, 1)
+            self.assertIn(str(host.skill_store / "codebase-memory-mcp"), output.replace("\n", ""))
+
     def test_leftover_excluded_descriptor_fails_until_configure_removes_it(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             host = _Host(Path(temp_dir).resolve())

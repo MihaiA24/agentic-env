@@ -12,6 +12,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 from collections.abc import Container, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path, PureWindowsPath
@@ -762,8 +763,7 @@ def _install_skills(
     try:
         with skill_lock.managed_writes():
             lock = skill_lock.load_lock()
-            collisions = _managed_collisions(selection, (), destination, lock)
-            batches, complete = _native_batches(selection, destination, collisions)
+            batches, complete = _resolve_native_batches(manifest, selection, destination, lock)
             return (not batches or _install_native_skills(manifest, batches)) and complete
     except (OSError, RuntimeError, skill_lock.InvalidLock) as exc:
         warn(f"Managed skill installation refused: {exc}")
@@ -776,8 +776,8 @@ def _install_native_skills(manifest: SkillManifest, batches: list[_NativeBatch])
         warn("skills CLI requires npm or a global skills binary")
         return False
 
-    for name, skills, destination in batches:
-        if not _install_skill_package(manifest.source(name), skills, destination):
+    for name, source, skills, destination in batches:
+        if not _install_skill_package(source, skills, destination):
             warn(f"{manifest.packs[name].label}: installation failed")
             return False
     return True
@@ -853,11 +853,16 @@ def _skills_cli() -> list[str] | None:
     return ["npx", "--yes", SKILLS_CLI_PACKAGE]
 
 
+def _skill_add_command(source: str, selectors: list[str]) -> list[str]:
+    command = ["add", source, "--yes"]
+    for selector in selectors:
+        command.extend(["--skill", selector])
+    return command
+
+
 def _install_skill_package(source: str, skills: list[str], agents: tuple[str, ...]) -> bool:
     """`skills add` into the agents' global roots."""
-    command = ["add", source, "--yes", "--global"]
-    for skill in skills:
-        command.extend(["--skill", skill])
+    command = [*_skill_add_command(source, skills), "--global"]
     for skill_agent in agents:
         command.extend(["--agent", SKILL_AGENT_CLI_NAMES[skill_agent]])
 
@@ -926,6 +931,20 @@ def _user_agent_rules() -> bool:
     return AGENT_RULES_PATH.is_file() and not AGENT_RULES_PATH.read_bytes().startswith(AGENT_RULES_HEADER.encode())
 
 
+def _matches_rules_backup(backup: Path, original: bytes) -> bool:
+    if not stat.S_ISREG(backup.lstat().st_mode):
+        return False
+    # A replacement between lstat and open must not redirect the read or wait for a FIFO writer.
+    fd = os.open(backup, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return False
+        with os.fdopen(fd, "rb", closefd=False) as stream:
+            return stream.read(len(original) + 1) == original
+    finally:
+        os.close(fd)
+
+
 def _install_agent_rules() -> bool:
     """Replace rules without ever replacing the first personal backup."""
     try:
@@ -951,7 +970,7 @@ def _install_agent_rules() -> bool:
                     stream.write(original)
             except FileExistsError:
                 # A retry after a failed write finds its own backup: nothing personal is at risk.
-                if backup.is_symlink() or backup.read_bytes() != original:
+                if not _matches_rules_backup(backup, original):
                     warn(f"{target}: kept your rules because the first backup already exists at {backup}")
                     return False
         if not write_atomic_text(target, content, dry_run=False, backup=False):
@@ -1063,16 +1082,11 @@ def _skill_match_key(name: str) -> str:
 
 
 def _managed_collisions(
-    selection: dict[str, list[str]],
-    offer: tuple[str, ...] | list[str],
-    agents: tuple[str, ...],
-    lock: skill_lock.SkillLock,
+    names: Iterable[str], agents: tuple[str, ...], lock: skill_lock.SkillLock, *, exact: bool = False
 ) -> dict[str, set[str]]:
     """Existing destinations whose ownership the native lock cannot establish."""
-    unrestricted = any(not names or "*" in names for names in selection.values())
-    wanted = {_skill_match_key(name) for names in selection.values() for name in names}
-    wanted.update(map(_skill_match_key, offer))
-    if not wanted and not unrestricted:
+    wanted = set(map(_skill_install_name if exact else _skill_match_key, names))
+    if not wanted:
         return {}
     records = {
         _skill_install_name(name): entry
@@ -1080,7 +1094,6 @@ def _managed_collisions(
         if isinstance(entry.get("source"), str) and entry["source"]
     }
     canonical = skill_lock.CANONICAL_SKILL_ROOT.resolve()
-    linked: set[str] | None = None
     collisions: dict[str, set[str]] = {}
     for root, affected_agents in _managed_roots(agents).items():
         try:
@@ -1091,20 +1104,12 @@ def _managed_collisions(
         for path in paths:
             if path.name.startswith("."):
                 continue
-            key = _skill_match_key(path.name)
-            if not unrestricted and key not in wanted:
+            key = path.name.lower() if exact else _skill_match_key(path.name)
+            if key not in wanted:
                 continue
             if entry := records.get(path.name):
-                if canonical_root:
-                    # A record alone is no proof: a single-target install records the skill
-                    # without writing the store. Refresh replaces a package the CLI wrote or links to.
-                    if skill_lock.matches_record(path, entry):
-                        continue
-                    if linked is None:
-                        linked = _store_links(canonical)
-                    if str(canonical / path.name) in linked:
-                        continue
-                elif path.is_symlink():
+                # The canonical package is checked separately, even when an agent links to it.
+                if not canonical_root and path.is_symlink():
                     target = canonical / path.name
                     if not target.is_symlink() and os.path.realpath(path) == str(target):
                         continue
@@ -1117,52 +1122,103 @@ def _managed_collisions(
     return collisions
 
 
-def _store_links(canonical: Path) -> set[str]:
-    """Where the agent roots' links resolve: a link into the store shows the CLI installed it."""
-    linked: set[str] = set()
-    for root in _managed_roots(_all_skill_agents(), include_defaults=True):
-        if os.path.realpath(root) == str(canonical):
-            continue
-        try:
-            entries = list(root.iterdir())
-        except OSError:
-            continue  # Unreadable: its links prove nothing, so store packages stay kept.
-        # realpath, unlike Path.resolve on 3.12, tolerates a link loop.
-        linked.update(os.path.realpath(entry) for entry in entries if entry.is_symlink())
-    return linked
+_NATIVE_GLOB = re.compile(r"[*?\[\]{}]|[!+@]\(")
 
 
-_NativeBatch = tuple[str, list[str], tuple[str, ...]]
+def _discover_skills(source: str, selectors: list[str]) -> tuple[str, list[str]] | None:
+    """Resolve native selectors without parsing the human-only `skills add --list` output."""
+    runner = _skills_cli()
+    if runner is None:
+        return None
+    # Keep local sources and the verified CLI relative to the caller, not the scratch project.
+    try:
+        if source in (".", "..") or source.startswith("../"):
+            source = os.path.abspath(source)
+        command = [*runner, *_skill_add_command(source, selectors), "--agent", "codex"]
+        cwd = os.getcwd()
+        path = os.pathsep.join(os.path.join(cwd, entry) for entry in os.get_exec_path())
+        with tempfile.TemporaryDirectory() as project:
+            # A user config can otherwise turn a project install into a global one.
+            subprocess.run(
+                command,
+                cwd=project,
+                env={
+                    **os.environ,
+                    "PATH": path,
+                    "SKILLS_NO_CONFIG": "1",
+                    "XDG_STATE_HOME": project,
+                    "DISABLE_TELEMETRY": "1",
+                },
+                stdout=subprocess.DEVNULL,
+                check=True,
+            )
+            payload = json.loads((Path(project) / "skills-lock.json").read_bytes())
+    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+        warn(f"{source}: skill discovery failed: {exc}")
+        return None
+    if not isinstance(payload, dict) or type(payload.get("version")) is not int or payload["version"] not in (1, 2):
+        return None
+    skills = payload.get("skills")
+    if not isinstance(skills, dict) or not skills:
+        return None
+    for name, entry in skills.items():
+        if not name.strip() or "\0" in name or name.startswith("-") or _NATIVE_GLOB.search(name):
+            return None
+        if not isinstance(entry, dict):
+            return None
+        if any(not isinstance(entry.get(key), str) or not entry[key].strip() for key in ("source", "sourceType")):
+            return None
+        digest = entry.get("computedHash")
+        if not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest):
+            return None
+    # A branch can move between discovery and the global add, changing selector matches.
+    revision = next(iter(skills.values())).get("commit")
+    if any(entry.get("commit") != revision for entry in skills.values()):
+        return None
+    if revision is not None:
+        if not isinstance(revision, str) or not re.fullmatch(r"[a-f0-9]{40}", revision):
+            return None
+        source = f"{source.partition('#')[0]}#{revision}"
+    return source, list(skills)
 
 
-def _native_batches(
-    selection: dict[str, list[str]], agents: tuple[str, ...], collisions: dict[str, set[str]]
+_NativeBatch = tuple[str, str, list[str], tuple[str, ...]]
+
+
+def _resolve_native_batches(
+    manifest: SkillManifest, selection: dict[str, list[str]], agents: tuple[str, ...], lock: skill_lock.SkillLock
 ) -> tuple[list[_NativeBatch], bool]:
-    """Install batches split by safe target, and whether no selected skill was skipped."""
+    """Discover wildcard selections and split the resulting installs by safe target."""
     if selection and not agents:
         warn("No target agents selected for skill installation")
         return [], False
+    if not selection or not any(root.exists() for root in _managed_roots(agents)):
+        return [(pack, manifest.source(pack), names, agents) for pack, names in selection.items()], True
     batches: list[_NativeBatch] = []
     complete = True
     for pack, names in selection.items():
-        if not names or "*" in names:
-            # A wildcard may select an untracked collision; there is no roster to split.
-            if collisions:
-                warn(f"{pack}: skipped the whole pack because it may include a kept destination")
+        source = manifest.source(pack)
+        discover = not names or any(_NATIVE_GLOB.search(name) for name in names)
+        if discover:
+            discovered = _discover_skills(source, names)
+            if discovered is None:
+                warn(f"{pack}: could not determine safe skill names. Skipped this pack.")
                 complete = False
-            else:
-                batches.append((pack, names, agents))
-            continue
+                continue
+            source, names = discovered
+        # Discovery returns exact native names, not selectors that may match aliases.
+        collisions = _managed_collisions(names, agents, lock, exact=discover)
+        key = _skill_install_name if discover else _skill_match_key
         by_target: dict[tuple[str, ...], list[str]] = {}
         for name in names:
-            blocked = collisions.get(_skill_match_key(name), set())
+            blocked = collisions.get(key(name), set())
             targets = tuple(agent for agent in agents if agent not in blocked)
             if not targets:
                 warn(f"{name}: skipped because every selected target keeps an existing skill")
                 complete = False
                 continue
             by_target.setdefault(targets, []).append(name)
-        batches.extend((pack, names, targets) for targets, names in by_target.items())
+        batches.extend((pack, source, names, targets) for targets, names in by_target.items())
     return batches, complete
 
 
@@ -1244,7 +1300,7 @@ def _converge_skills(manifest: SkillManifest, plan: SkillInstallPlan, prompt: bo
     selection, offer = _converge_selection(manifest, plan.skill_packs, lock.skills, lock.offered)
     if offer:
         # Offer a name while at least one of its targets is free.
-        kept = _managed_collisions({}, offer, plan.destination, lock)
+        kept = _managed_collisions(offer, plan.destination, lock)
         free = set(plan.destination)
         offer = [name for name in offer if free - kept.get(_skill_match_key(name), set())]
     accepted: set[str] = set()
@@ -1255,10 +1311,11 @@ def _converge_skills(manifest: SkillManifest, plan: SkillInstallPlan, prompt: bo
     elif offer:
         skip(f"Not offered with --yes or without a terminal: {', '.join(offer)}")
 
-    # Check the actual choices after the picker, which can be open for a while.
-    collisions = _managed_collisions(selection, (), plan.destination, lock)
-    batches, ok_all = _native_batches(selection, plan.destination, collisions)
-    ok_all = _update_skills_cli() and ok_all
+    # Use the updated CLI for both discovery and installation, after the picker closes.
+    updated = _update_skills_cli()
+    # A failed update still allows safe installs. Both native calls require a floor-checked CLI.
+    batches, complete = _resolve_native_batches(manifest, selection, plan.destination, lock)
+    ok_all = updated and complete
     _summarize_selection(
         manifest, selection, plan.destination, plan.do_codebase, plan.do_agentmemory, plan.do_agent_rules
     )

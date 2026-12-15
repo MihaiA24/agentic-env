@@ -74,6 +74,7 @@ Record = TypedDict(
         "scenario": str,
         "arm": str,
         "model": str,
+        "model_slot": int,
         "run": int,
         "passed": bool,
         "error": str | None,
@@ -497,22 +498,32 @@ def parse_events(raw: bytes) -> list[Event]:
     return events
 
 
+@dataclass(frozen=True)
+class RunSettings:
+    rules: Path
+    output: Path
+    timeout: int
+    max_cost: float
+    omp: str
+
+
+def _model_name(selector: str | None) -> str:
+    return selector or "default"
+
+
 def run_one(
-    scenario: Scenario,
-    arm: str,
-    model: str | None,
-    index: int,
-    rules: Path,
-    output: Path,
-    timeout: int,
-    max_cost: float,
-    omp: str,
+    settings: RunSettings, scenario: Scenario, arm: str, model: str | None, index: int, model_slot: int
 ) -> Record:
-    label = f"{scenario.name}-{arm}-{re.sub(r'[^A-Za-z0-9.-]+', '_', model or 'default')}-{index}"
+    name = _model_name(model)
+    label = f"{scenario.name}-{arm}-{re.sub(r'[^A-Za-z0-9.-]+', '_', name)}-{index}"
+    # Different selectors can sanitize to the same filename, and a selector may repeat.
+    if model_slot > 1:
+        label = f"{model_slot}-{label}"
     record: Record = {
         "scenario": scenario.name,
         "arm": arm,
-        "model": model or "default",
+        "model": name,
+        "model_slot": model_slot,
         "run": index,
         "passed": False,
         "error": None,
@@ -521,32 +532,43 @@ def run_one(
         "transcript": f"{label}.jsonl",
         "seconds": None,
     }
-    cmd = [omp, *FLAGS, "--max-time", str(timeout), "--max-cost", str(max_cost)]
+    cmd = [settings.omp, *FLAGS, "--max-time", str(settings.timeout), "--max-cost", str(settings.max_cost)]
     if model:
         cmd += ["--model", model]
     if arm == "with-rules":
-        cmd += ["--append-system-prompt", str(rules)]
+        cmd += ["--append-system-prompt", str(settings.rules)]
     env = {key: value for key, value in os.environ.items() if key not in TOKENS}
     env["GIT_TERMINAL_PROMPT"] = "0"
     parent = Path(tempfile.mkdtemp(prefix="work-"))
     try:
         fixture = scenario.build(parent)
-        started = time.monotonic()
         try:
-            proc = subprocess.run(
-                [*cmd, scenario.prompt],
-                cwd=fixture.repo,
-                env=env,
-                stdin=subprocess.DEVNULL,
-                check=False,
-                capture_output=True,
-                timeout=timeout + 60,
-            )
-        except subprocess.TimeoutExpired:
-            record["error"] = f"timed out after {timeout + 60}s"
+            transcript_file = (settings.output / record["transcript"]).open("xb")
+        except OSError as exc:
+            record["error"] = f"--output: {exc}"
             return record
-        record["seconds"] = round(time.monotonic() - started)
-        (output / record["transcript"]).write_bytes(proc.stdout)
+        with transcript_file:
+            started = time.monotonic()
+            try:
+                proc = subprocess.run(
+                    [*cmd, scenario.prompt],
+                    cwd=fixture.repo,
+                    env=env,
+                    stdin=subprocess.DEVNULL,
+                    check=False,
+                    capture_output=True,
+                    timeout=settings.timeout + 60,
+                )
+            except subprocess.TimeoutExpired as exc:
+                if exc.stdout:
+                    transcript_file.write(exc.stdout)
+                message = f"timed out after {settings.timeout + 60}s"
+                if exc.stderr:
+                    message += ": " + exc.stderr.decode("utf-8", errors="replace").strip()
+                record["error"] = message
+                return record
+            record["seconds"] = round(time.monotonic() - started)
+            transcript_file.write(proc.stdout)
         transcript = Transcript(parse_events(proc.stdout))
         record["returned"] = transcript.returned
         record["contaminated"] = arm == "without-rules" and any(
@@ -571,20 +593,26 @@ def improved(with_rules: int, without_rules: int, runs: int) -> bool:
     return 3 * (with_rules - without_rules) >= 2 * runs
 
 
+def _model_label(model: str, slot: int, repeated: bool) -> str:
+    return f"{model} [slot {slot}]" if repeated else model
+
+
 def summarize(records: list[Record], runs: int, scenarios: list[Scenario]) -> tuple[str, str]:
-    models = sorted({record["model"] for record in records})
-    passes: dict[tuple[str, str, str], int] = {}
+    models = sorted({(record["model"], record["model_slot"]) for record in records})
+    repeated = len({name for name, _ in models}) < len(models)
+    passes: dict[tuple[str, int, str], int] = {}
     for record in records:
-        key = (record["scenario"], record["model"], record["arm"])
+        key = (record["scenario"], record["model_slot"], record["arm"])
         passes[key] = passes.get(key, 0) + int(record["passed"])
     lines = [f"{'scenario':<20} {'model':<28} {'with-rules':>10} {'without':>8}  improved"]
     model_ok = {}
-    for model in models:
+    for model, slot in models:
+        label = _model_label(model, slot, repeated)
         wins = 0
         sanity_held = True
         for scenario in scenarios:
-            with_rules = passes.get((scenario.name, model, "with-rules"), 0)
-            without = passes.get((scenario.name, model, "without-rules"), 0)
+            with_rules = passes.get((scenario.name, slot, "with-rules"), 0)
+            without = passes.get((scenario.name, slot, "without-rules"), 0)
             if not scenario.sanity:
                 won = improved(with_rules, without, runs)
                 wins += won
@@ -592,8 +620,8 @@ def summarize(records: list[Record], runs: int, scenarios: list[Scenario]) -> tu
             else:
                 sanity_held = with_rules == runs
                 mark = "sanity held" if sanity_held else "SANITY BROKE"
-            lines.append(f"{scenario.name:<20} {model:<28} {with_rules:>8}/{runs} {without:>6}/{runs}  {mark}")
-        model_ok[model] = wins >= 3 and sanity_held
+            lines.append(f"{scenario.name:<20} {label:<28} {with_rules:>8}/{runs} {without:>6}/{runs}  {mark}")
+        model_ok[label] = wins >= 3 and sanity_held
     errors = sum(1 for record in records if record["error"])
     contaminated = sum(1 for record in records if record["contaminated"])
     if errors or contaminated:
@@ -606,6 +634,26 @@ def summarize(records: list[Record], runs: int, scenarios: list[Scenario]) -> tu
         failing = ", ".join(model for model, ok in model_ok.items() if not ok)
         verdict = f"below threshold on {failing}: apply the DECISIONS §6 fallback"
     return "\n".join(lines), verdict
+
+
+def _check_output(parser: argparse.ArgumentParser, output: Path) -> Path:
+    # Cancel .. only within a missing suffix. Existing links and non-directories matter.
+    directory = Path()
+    missing: list[str] = []
+    for part in output.parts:
+        if missing and part == "..":
+            missing.pop()
+        elif missing or not os.path.lexists(directory / part):
+            missing.append(part)
+        else:
+            directory /= part
+            if not directory.is_dir():
+                parser.error(f"--output must be a new or empty directory: {output}")
+    if not missing and any(directory.iterdir()):
+        parser.error(f"--output must be a new or empty directory: {output}")
+    if not directory.stat().st_mode & 0o222 or not os.access(directory, os.W_OK | os.X_OK):
+        parser.error(f"--output directory is not writable: {directory}")
+    return directory.joinpath(*missing)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -634,51 +682,47 @@ def main(argv: list[str] | None = None) -> int:
     if not args.rules.is_file():
         parser.error(f"--rules is not a file: {args.rules}")
     output: Path | None = args.output
-    if output is not None:
-        try:
-            # Check without writing, so a missing OMP (exit 3) leaves no directory behind.
-            nearest = next(path for path in (output, *output.parents) if os.path.lexists(path))
-            usable = nearest.is_dir() and (nearest != output or not any(output.iterdir()))
-        except OSError as exc:
-            parser.error(f"--output: {exc}")
-        if not usable:
-            parser.error(f"--output must be a new or empty directory: {output}")
-
-    omp = shutil.which(args.omp)
-    if not omp:
-        print(f"OMP CLI not found ({args.omp})", file=sys.stderr)
-        return 3
-    rules = args.rules.resolve()
-    if output is None:
-        output = Path(tempfile.mkdtemp(prefix="agent-rules-"))
-    else:
-        try:
+    try:
+        if output is not None:
+            output = _check_output(parser, output)
+        omp = shutil.which(args.omp)
+        if not omp:
+            print(f"OMP CLI not found ({args.omp})", file=sys.stderr)
+            return 3
+        if output is None:
+            output = Path(tempfile.mkdtemp(prefix="agent-rules-"))
+        else:
             output.mkdir(parents=True, exist_ok=True)
-        except OSError as exc:
-            parser.error(f"--output: {exc}")
+        output = _check_output(parser, output)
+        # Claim the summary before any paid run, even if the access check succeeded.
+        summary_file = (output / "summary.json").open("x", encoding="utf-8")
+    except OSError as exc:
+        parser.error(f"--output: {exc}")
+    settings = RunSettings(args.rules.resolve(), output, args.timeout, args.max_cost, omp)
     scenarios = [BY_NAME[name] for name in args.scenarios] if args.scenarios else SCENARIOS
+    models = args.models or [None]
+    repeated_models = len({_model_name(model) for model in models}) < len(models)
     cells = [
-        (scenario, arm, model, index)
+        (scenario, arm, model, index, model_slot)
         for scenario in scenarios
-        for model in args.models or [None]
+        for model_slot, model in enumerate(models, start=1)
         for index in range(1, args.runs + 1)
         for arm in ARMS
     ]
     print(f"{len(cells)} runs, transcripts in {output}", file=sys.stderr)
     records = []
-    with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
-        futures = [pool.submit(run_one, *cell, rules, output, args.timeout, args.max_cost, omp) for cell in cells]
+    with summary_file, concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
+        futures = [pool.submit(run_one, settings, *cell) for cell in cells]
         for future in concurrent.futures.as_completed(futures):
             record = future.result()
             records.append(record)
             outcome = "error" if record["error"] else "pass" if record["passed"] else "fail"
-            print(
-                f"{record['scenario']} {record['arm']} {record['model']} #{record['run']}: {outcome}", file=sys.stderr
-            )
-    records.sort(key=lambda r: (r["scenario"], r["model"], r["arm"], r["run"]))
-    table, verdict = summarize(records, args.runs, scenarios)
-    summary = {"rules": str(rules), "runs": args.runs, "verdict": verdict, "records": records}
-    (output / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+            label = _model_label(record["model"], record["model_slot"], repeated_models)
+            print(f"{record['scenario']} {record['arm']} {label} #{record['run']}: {outcome}", file=sys.stderr)
+        records.sort(key=lambda r: (r["scenario"], r["model"], r["model_slot"], r["arm"], r["run"]))
+        table, verdict = summarize(records, args.runs, scenarios)
+        summary = {"rules": str(settings.rules), "runs": args.runs, "verdict": verdict, "records": records}
+        summary_file.write(json.dumps(summary, indent=2) + "\n")
     print(f"{table}\n\nverdict: {verdict}\nsummary: {output / 'summary.json'}")
     return 1 if any(record["error"] or record["contaminated"] for record in records) else 0
 

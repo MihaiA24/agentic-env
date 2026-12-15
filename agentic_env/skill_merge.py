@@ -157,11 +157,13 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     pinned_tree = fetch_tree(upstream.repo, base_ref, offline=False)
     latest_tree = fetch_tree(upstream.repo, target_ref, offline=False)
-    pinned, latest = _scoped(pinned_tree, upstream), _scoped(latest_tree, upstream)
-    if pinned is None or latest is None:
+    if pinned_tree is None or latest_tree is None:
         warn(f"{upstream.repo}: could not fetch {base_ref} and {target_ref}")
         return 2
-    assert pinned_tree is not None and latest_tree is not None
+    pinned, latest = _scoped(pinned_tree, upstream), _scoped(latest_tree, upstream)
+    if pinned is None or latest is None:
+        warn(f"{upstream.repo}: {upstream.path} is missing at {base_ref} or {target_ref}")
+        return 2
 
     labels = (f"{upstream.repo}@{base_ref[:12]}", f"{upstream.repo}@{target_ref[:12]}")
     findings: list[str] = []

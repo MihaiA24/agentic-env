@@ -23,7 +23,8 @@ Preconditions:
 - No note is titled `Release checklist`.
 - `control-notes doctor` reports the expected URL and disposable data directory.
 
-- **Open editor.** Choose `New note`. Run `control-notes browser click --role button --name "New note"`. A form named `Note editor` appears with focus in the `Title` textbox.
+- **Keyboard entry.** From the note list with focus outside editable fields, run `control-notes browser press --key "n"`. Require a blank `Note editor` with focus in the `Title` textbox. Close it with `control-notes browser click --role button --name "Cancel"` and confirm the note list returns.
+- **Toolbar entry.** Choose `New note`. Run `control-notes browser click --role button --name "New note"`. A blank `Note editor` appears with focus in the `Title` textbox.
 - **Enter content.** Type the title and body. Run `control-notes browser fill --role textbox --name "Title" --value "Release checklist"` and `control-notes browser fill --role textbox --name "Body" --value "Tag and publish"`. The `Save note` button becomes enabled.
 - **Save note.** Choose `Save note`. Run `control-notes browser click --role button --name "Save note"`. A status named `Note saved` appears and the heading reads `Release checklist`.
 - **Confirm persistence.** Return to the note list and reopen the note. Run `control-notes browser click --role link --name "All notes"` and `control-notes browser click --role link --name "Release checklist"`. The editor shows both saved values.

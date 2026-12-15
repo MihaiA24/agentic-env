@@ -49,32 +49,21 @@ else
 fi
 
 sha=$(git rev-parse HEAD)
-work=$(mktemp -d "${TMPDIR:-/tmp}/agentic-env-local-ci.XXXXXX")
-work="$(CDPATH= cd "$work" && pwd -P)"
+. "$ROOT/acceptance-cache.sh"
 cache_root=${AGENTIC_CI_CACHE_ROOT:-${XDG_CACHE_HOME:-$HOME/.cache}/agentic-env/local-ci}
-case "$cache_root" in
-  /*) ;;
-  *) echo "AGENTIC_CI_CACHE_ROOT must be an absolute path" >&2; exit 1 ;;
-esac
-mkdir -p "$cache_root"
-cache_root="$(CDPATH= cd "$cache_root" && pwd -P)"
 real_home="$(CDPATH= cd "$HOME" && pwd -P)"
-case "$cache_root/" in
-  //|"$real_home/"|"$ROOT/"*|"$work/"*|*/agentic-env-local-ci.*/*|*/agentic-env-smoke.*/*|*/agentic-env-acceptance.*/*)
-    echo "CI cache must be outside checkout/disposable HOME/work directories, not HOME or /" >&2
-    exit 1 ;;
-esac
-if [ "$(git -C "$cache_root" rev-parse --is-inside-work-tree 2>/dev/null || true)" = true ]; then
-  echo "CI cache must not be inside a Git worktree" >&2
-  exit 1
-fi
+cache_root=$(resolve_cache_root AGENTIC_CI_CACHE_ROOT "$cache_root" "$real_home" "$ROOT")
+host_cache="$cache_root/host-$(uname -s)-$(uname -m)"
+host_uv="$host_cache/uv"
+validate_cache_dirs "$cache_root" "$host_cache" "$host_uv" "$host_cache/python-downloads"
+validate_acceptance_cache "$cache_root/debian-amd64"
+validate_acceptance_cache "$cache_root/arch-amd64"
+case $legs in *macos) validate_acceptance_cache "$cache_root/macos-arm64" ;; esac
 export AGENTIC_CI_CACHE_ROOT="$cache_root"
+
 prepare_cache() {
   target=$1
-  for directory in "$target" "$target/npm" "$target/artifacts" "$target/uv" "$target/python-downloads" "$target/npm/_cacache"; do
-    [ ! -L "$directory" ] || { echo "CI cache directory must not be a symlink: $directory" >&2; exit 1; }
-    mkdir -p "$directory"
-  done
+  mkdir -p "$target/artifacts" "$target/uv" "$target/python-downloads" "$target/npm/_cacache"
   chmod 755 "$target" "$target/npm"
   # Only artifact leaves are shared-writable: node is uid 1000, not the host UID.
   chmod 1777 "$target/artifacts" "$target/uv" "$target/python-downloads" "$target/npm/_cacache"
@@ -82,12 +71,9 @@ prepare_cache() {
 prepare_cache "$cache_root/debian-amd64"
 prepare_cache "$cache_root/arch-amd64"
 case $legs in *macos) prepare_cache "$cache_root/macos-arm64" ;; esac
-host_cache="$cache_root/host-$(uname -s)-$(uname -m)"
-host_uv="$host_cache/uv"
-for directory in "$host_cache" "$host_uv" "$host_cache/python-downloads"; do
-  [ ! -L "$directory" ] || { echo "CI cache directory must not be a symlink: $directory" >&2; exit 1; }
-  mkdir -p "$directory"
-done
+mkdir -p "$host_uv" "$host_cache/python-downloads"
+work=$(mktemp -d "${TMPDIR:-/tmp}/agentic-env-local-ci.XXXXXX")
+work="$(CDPATH= cd "$work" && pwd -P)"
 project="agentic-env-$(printf '%s' "${work##*.}" | tr '[:upper:]' '[:lower:]')-$$"
 mkdir "$work/tree"
 git archive "$sha" | tar -x -C "$work/tree"
@@ -100,6 +86,10 @@ export UV_CACHE_DIR="$host_uv" UV_PYTHON_CACHE_DIR="$host_cache/python-downloads
   UV_PROJECT_ENVIRONMENT="$work/venv"
 sh ./check.sh
 uv run --frozen pytest -q -p no:cacheprovider
+# The verifier runs on the host's python3 (3.9 on macOS); mypy cannot target 3.9, so run its smoke test there.
+# pytest 9 dropped Python 3.9, so this leg pins an 8.x release outside uv.lock.
+uv run --no-project --python 3.9 --with pytest==8.4.2 pytest -q -p no:cacheprovider \
+  .agents/skills/verify-agentic-env/test_smoke.py
 bun test omp/hooks/
 
 linux_leg() {  # service target [compose flags]: one container through all three passes
@@ -107,6 +97,8 @@ linux_leg() {  # service target [compose flags]: one container through all three
   target=$2
   shift 2
   container=$COMPOSE_PROJECT_NAME-$service
+  validate_cache_dirs "$cache_root" || return $?
+  validate_acceptance_cache "$cache_root/$target" || return $?
   docker compose --env-file /dev/null --file "$work/tree/docker-compose.yml" \
     --project-name "$COMPOSE_PROJECT_NAME" "$@" run --build -d --name "$container" \
     --volume "$cache_root/$target:/var/cache/agentic-env" \
@@ -160,6 +152,19 @@ docker image rm "$COMPOSE_PROJECT_NAME-debian-amd64" "$COMPOSE_PROJECT_NAME-arch
 
 cd "$ROOT"
 printf 'tree %s\ncommit %s\ndate %s\nhost %s\npassed static pytest bun-hooks %s\n' \
-  "$(tree_hash "$sha")" "$sha" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$host" "$legs" >"$ATTESTATION"
+  "$(tree_hash "$sha")" "$sha" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$host" "$legs" >"$work/$ATTESTATION"
+# Publish only for the tested tree, so an older run never replaces a newer record.
+if ! git diff --quiet --no-ext-diff --ignore-submodules=none "$sha" HEAD -- . ":(top,exclude)$ATTESTATION"; then
+  echo "Checks passed for $sha, but HEAD changed. Attestation and logs kept in $work" >&2
+  exit 1
+fi
+if ! pending=$(mktemp ".$ATTESTATION.XXXXXX") ||
+   [ -d "$ATTESTATION" ] ||
+   ! cp -p "$work/$ATTESTATION" "$pending" ||
+   ! mv -f "$pending" "$ATTESTATION"; then
+  echo "Could not publish $ATTESTATION. Attestation and logs kept in $work" >&2
+  [ -z "$pending" ] || rm -f "$pending"
+  exit 1
+fi
 chmod -R u+w "$work" && rm -rf "$work"
 echo "All checks passed. Commit it: git add $ATTESTATION && git commit -m 'chore: attest local checks'"

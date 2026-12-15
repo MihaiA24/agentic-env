@@ -212,9 +212,9 @@ def port_owners(port: int) -> list[dict[str, Any]]:
     return owners
 
 
-def doctor(port: int | None = None) -> dict[str, Any]:
+def doctor(port: int | None = None, current: str | None = None) -> dict[str, Any]:
     record = owner(required=False)
-    current = fingerprint()
+    current = current or fingerprint()
     state = DATA / "build.json"
     if state.is_symlink():
         raise ValueError(f"Refusing symlink {state}; restore the owned workspace.")
@@ -245,10 +245,11 @@ def doctor(port: int | None = None) -> dict[str, Any]:
 
 
 def require_current() -> str:
-    report = doctor()
+    current = fingerprint()
+    report = doctor(current=current)
     if not report["ready"]:
         raise ValueError(report["next"])
-    return str(report["fingerprint"])
+    return current
 
 
 def run(command: list[str], label: str, timeout: float, *, building: bool = False) -> int:

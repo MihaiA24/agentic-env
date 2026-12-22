@@ -31,7 +31,7 @@
         { "name": "tdd", "description": "Test-first development on request: the red-green loop and its rules" },
         {
           "name": "code-review",
-          "description": "Review changes since a commit against standards and spec",
+          "description": "Review changes since a commit against standards and spec, and for bugs",
           "derived_from": [
             {
               "repo": "cursor/plugins",
@@ -54,8 +54,7 @@
         { "name": "resolving-merge-conflicts", "description": "Resolve an in-progress merge or rebase conflict from both sides' intent" },
         { "name": "writing-for-agents", "description": "How to write skills, AGENTS.md, and docs an agent reads" },
         { "name": "improve-codebase-architecture", "description": "Report deepening opportunities, then grill the one you pick" },
-        { "name": "wizard", "description": "Generate a bash wizard for a manual procedure" },
-        { "name": "wait-what", "description": "Ask for the last message to be re-pitched in plain terms" }
+        { "name": "wizard", "description": "Generate a bash wizard for a manual procedure" }
       ]
     },
     {
@@ -109,8 +108,7 @@
         { "name": "show-me-your-work", "description": "TSV decision log for long or unattended runs" },
         { "name": "recall", "description": "Rebuild recent working context into a current-state brief" },
         { "name": "benchmark-checklist", "description": "Vet a measured perf number before you report or act on it" },
-        { "name": "correct", "description": "Turn mistakes agents repeat into guards that make them impossible" },
-        { "name": "sharpen", "description": "Deepen a task without widening it, then rewrite the prompt" }
+        { "name": "correct", "description": "Turn mistakes agents repeat into guards that make them impossible" }
       ]
     },
     {
@@ -124,8 +122,7 @@
       "upstream": { "path": "skills" },
       "skills": [
         { "name": "ponytail", "description": "Smallest change that fully solves the task; names what it skipped" },
-        { "name": "ponytail-audit", "description": "Whole-repo quality audit: bugs, risk, load, tests, speed, what to cut" },
-        { "name": "ponytail-debt", "description": "Collect shortcut: (and older ponytail:) comments into a debt ledger" }
+        { "name": "ponytail-audit", "description": "Whole-repo quality audit: bugs, risk, load, tests, speed, what to cut" }
       ]
     },
     {
@@ -152,6 +149,9 @@
     "reflect",
     "ponytail-gain",
     "ponytail-help",
-    "ponytail-review"
+    "ponytail-review",
+    "ponytail-debt",
+    "sharpen",
+    "wait-what"
   ]
 }

@@ -16,7 +16,9 @@ Assume every contributor is an agent that sees only the files it opened, copies 
 
 ## Find the mistake classes
 
-First, read recent commits, reverts, review comments, agent instruction files, and comments that explain workarounds. This pass is read-only: don't reply to, resolve, or label review threads, and don't file anything. Group the mistakes into classes. A class counts once it has happened twice.
+When the user names a mistake, that class is the whole scope. Start from the commit or file they point to, look up only what the guard and its proof need, and skip the history search and the twice rule below.
+
+Otherwise, read recent commits, reverts, review comments, agent instruction files, and comments that explain workarounds. This pass is read-only: don't reply to, resolve, or label review threads, and don't file anything. Group the mistakes into classes. A class counts once it has happened twice.
 
 ## Fix each class at the highest level that works
 
@@ -27,7 +29,7 @@ First, read recent commits, reverts, review comments, agent instruction files, a
 
 ## Fix and prove
 
-Then fix the most frequent classes now, one commit each: prepare each class as one commit-sized change, say what would be committed (files and message), and commit it only when the user approves that commit. Prove each new check fails on a real past mistake. Run the same command locally and in CI; the CI step goes in the working tree with its check, and pushing it is a separate ask. An exception to a rule that bans a pattern goes in the check's configuration, scoped to its file; block disable comments for that rule, so no comment in the code can argue past it. Prove the block: the check still fails on that past mistake with a disable comment on its line, and again with a file-level one. Other exceptions go on the offending line. Each exception carries a reason, an expiry date, and a human's approval. Propose each exception and ask for that approval; never record it yourself.
+Then fix the named class, or else the most frequent ones, now, one commit each: prepare each class as one commit-sized change, say what would be committed (files and message), and commit it only when the user approves that commit. Prove each new check fails on a real past mistake. Run the same command locally and in CI; the CI step goes in the working tree with its check, and pushing it is a separate ask. An exception to a rule that bans a pattern goes in the check's configuration, scoped to its file; block disable comments for that rule, so no comment in the code can argue past it. Prove the block: the check still fails on that past mistake with a disable comment on its line, and again with a file-level one. Other exceptions go on the offending line. Each exception carries a reason, an expiry date, and a human's approval. Propose each exception and ask for that approval; never record it yourself.
 
 ## Keep the rule table
 

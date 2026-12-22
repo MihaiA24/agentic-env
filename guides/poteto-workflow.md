@@ -2,9 +2,21 @@
 
 This guide sets up one repository so that agents can prove their own changes. You add static guardrails, generate a `/verify-<app>` skill whose CLI launches, drives, and checks the app, and point every agent at it.
 
-Steps 0–4 run once per repository. Step 5 is the daily loop and step 6 is the upkeep. Step 7 applies only when the problem or design is unclear.
+Do step 0 once per host and steps 1–4 once per repository. Step 5 is the daily loop and step 6 is the upkeep. Step 7 applies only when the problem or design is unclear.
 
 [About the pstack workflow](poteto-workflow-background.md) summarises Lauren Tan's articles, talk and post, lists what this stack uses in place of her tools, and gives the reasons behind steps 1–4 and 6. You can follow the steps without it.
+
+## The short path
+
+For an app that already runs, this is the minimum. Each linked section has the prompt and what to check.
+
+1. Refresh the host once: [step 0](#0-prepare-the-host).
+2. Make one command run every static check: the first prompt in [Add static guardrails](#add-static-guardrails).
+3. Create the verifier, correct its inventory, and read its hand-off: [step 2](#2-create-the-verifier-and-its-cli).
+4. Add one to three checks for the behavior you most need to keep. Approve them in a new session, then commit them: [step 3](#3-add-checks-and-approve-them-with-a-fresh-agent).
+5. Paste the rules from [step 4](#4-point-every-agent-at-the-verifier) into `AGENTS.md`.
+
+Then work from the prompts in [step 5](#5-build-with-the-verifier).
 
 ## 0. Prepare the host
 
@@ -149,8 +161,13 @@ Each prompt states the outcome and asks for proof. The verifier and `AGENTS.md` 
 | Reported bug | `Reproduce [report] with /verify-<app> and propose a check that fails on it. Then fix the cause and show the check passing.` If the cause is unclear, use `/diagnosing-bugs`. |
 | Performance | `Run the /verify-<app> performance check for [scenario] against [baseline ref]. Make one targeted fix and run it again.` If no check covers the path, ask the agent to trace it and propose one first. Run `/benchmark-checklist` before you report the number. |
 | Check the agent's reasoning | `/teach me why you implemented it this way and not [alternative].` |
-| Review | `/code-review [paths] in WIP mode against [baseline commit]. Use [ticket or brief] as the spec.` |
-| Pull request | `/pr for this branch. In the body, put the proof: each command that proves the change with its output, from the check command or /verify-<app>, and screenshots for a UI.` |
+| Review | `/code-review [paths] in WIP mode against [baseline commit]. Use [ticket or brief] as the spec.` Without a baseline it uses the PR's base or the default branch. Without a spec it still reviews for standards and bugs. |
+| Pull request | `/pr for this branch. As evidence, show the before and after that best prove the change, with the command that reproduces them, and screenshots for a UI. Link longer output, and say what is unverified.` |
+| Ticket to PR/MR | `Take [ticket] to an open PR/MR. Implement it and prove it with /verify-<app>. Run /code-review against [base] with the ticket as the spec, fix what it finds, and review the fixes. Then commit, push and open the PR/MR with a /pr body. Watch CI and report the result. Stop before merging.` |
+| Review comments | `List every unresolved comment on [PR/MR]: threads, review bodies and plain comments. Mark each one as a fix, a false positive (with the code that shows it) or intended, and wait for my pick. Then fix, re-verify, review the fixes, and show me the replies before you post them. Leave the threads of rejected human comments open.` |
+| Ready to merge? | `Is [branch] ready to merge into [base]? Run /code-review before you answer.` |
+
+Sending the ticket prompt approves that commit, push and PR/MR, and nothing after them.
 
 Proof shows the action and its result. For a UI that is screenshots before the action and of the end state, with a video when the states in between matter. For a CLI it is the command, output and exit status, and for a service the requests, responses and stored state.
 
@@ -163,22 +180,14 @@ Only one agent drives an app instance at a time. Before working in parallel, che
 ## 6. Keep the verifier sharp
 
 ```text
-/maintain-verification-skill for .agents/skills/verify-<app>. Also run
-every approved check from a clean start. Report each failure with its
-old and new result, and do not edit any expected result.
+/maintain-verification-skill for .agents/skills/verify-<app>.
 ```
 
-The skill checks every mapped feature against the source, runs the verifier's smoke test, drives each feature live, fixes drift inside the verifier, and reports product regressions separately. It ends by offering to map the unmapped entries this machine can drive.
+The skill checks every mapped feature against the source and confirms that the verifier launches the app in isolation. Then it runs the smoke test and every check, drives each feature live, and fixes drift inside the verifier. It reports check mismatches, each with its old and new result, and product regressions separately. It ends by offering to map the unmapped entries this machine can drive.
 
-Read the diff afterwards. The skill may edit the verifier scripts that hold the checks. The prompt and the `AGENTS.md` rule tell it not to change an expected result, but nothing enforces them. A changed expected result is a change for you to approve, not drift.
+Read the diff afterwards. The skill edits the scripts that hold the checks. The skill and the `AGENTS.md` rule tell it to leave each check's input, limit and expected result unchanged, but nothing enforces that. A changed expected result is a change for you to approve, not drift.
 
-A verifier from an older generator can lack parts that step 2 now requires, such as the smoke test or the proofs for failure output and parallel runs. If the verifier has a feature map, add this sentence to the prompt above: `Read the installed create-verification-skill, list what the verifier lacks, and wait for my answer before you edit.` Without a feature map, `/maintain-verification-skill` stops. Extend that verifier with the generator instead:
-
-```text
-/create-verification-skill for this repository. A verifier already
-exists at .agents/skills/verify-<app>/. Extend it in place, and keep
-its checks and expected results unchanged.
-```
+A verifier from an older generator can lack parts that step 2 now requires. To add them, see [Upgrade an older verifier](poteto-workflow-background.md#upgrade-an-older-verifier).
 
 Run the skill at least after large changes. To schedule it with cron or CI (`omp -p`, `claude -p`, `codex exec`, or `hermes -z`), first prove that one unattended run loads the skill, keeps its evidence, and stops cleanly.
 
@@ -188,20 +197,7 @@ Treat the verifier as product code. When the CLI breaks or slows agents down, fi
 
 When agents make the same class of mistake twice, run `/correct`. It turns the class into an architecture change, a type, a lint or a test that fails on the old mistake, and documentation comes last. Prefer this to another `AGENTS.md` line. When the pattern is already common, a new lint first blocks only new occurrences. Then clean up the old ones in their own commits. Use a codemod that edits the syntax tree, such as ast-grep, not find-and-replace. Delete deprecated code too, because the next agent copies whatever it finds.
 
-### Evaluate rules and skills
-
-A rule in `AGENTS.md` or a skill is prose, and an agent may not follow it. Measure each one with an eval before you rely on it. [`evals/agent_rules.py`](../evals/agent_rules.py) is the eval for this stack's agent rules file.
-
-```text
-Write an eval for [rule or skill]. Replay [past episodes it should
-change] and one task it must not affect. Run each scenario [3] times
-with the prose and [3] times without it, each in a fresh fixture
-repository. Grade each run with a deterministic check on the
-transcript or the repository. Write the verdict rule before the first
-run.
-```
-
-Each run is a paid model session, so run the eval by hand, not in the gate. If the prose does not change the outcome, delete it or turn it into a check with `/correct`.
+A rule or a skill is prose, and an agent may not follow it. To measure whether one changes what agents do, see [Evaluate rules and skills](poteto-workflow-background.md#evaluate-rules-and-skills).
 
 ## 7. Resolve unclear problems and designs
 

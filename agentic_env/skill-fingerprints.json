@@ -5,7 +5,7 @@
       "source": "./vendored/mattpocock/skills",
       "upstream": "mattpocock/skills@6634aff3416b6cd9cc6ac825ab68349096ff35eb",
       "skills": {
-        "code-review": "28f09fe9996cd42cf0433c44bc6d2dd7d9a74d0bb90278033c8173239e3d5a3a",
+        "code-review": "59b534751d70921f8dfa0c1aed9673295323cfc5eece5130c4c0c5a8136d1fb0",
         "codebase-design": "5cc2906c4e0e918d4315b59dc71f45639314d317a1dca771d1cad4fb58e3793b",
         "diagnosing-bugs": "c0340f4f5c6bde5d8037a1a121348f4e9dc7faa9a6f4160863b8a34d29ce7439",
         "domain-modeling": "3a27d48e79da0671a4928f15a674c9651bd4d6e84ef3fb2558c929a1f839e816",
@@ -20,7 +20,6 @@
         "tdd": "86e6b8fa063a0fab55bda3f206efe4f2c7e626c8b556a87ac04ccf726e45990f",
         "to-spec": "d0fc2e91f98fc86a70fe4d5ceba79a85268d877cae7b3853a838fb1055e32dc6",
         "to-tickets": "33a427418ed708eb88ba3c6f6d3b9cd7967258c393d4222abd5f602fb3775b92",
-        "wait-what": "d8c5157780c8b4933f887639779f807c51f18e0564bf6236e1a4cb2c793bd73c",
         "wayfinder": "14e521fa1cb6d7b240076c92ca539e96aedab4f4ef9f2d0c48cab2dfe8f42133",
         "wizard": "5e6334987135a7f54920866ca4dc426c4ad2554557fc69b570d88eb49c85c5dc",
         "writing-for-agents": "def99e7ed25f49e2e3390cb4b6c98f15ceb61d910d1f2b7c6d40cd69d577b335"
@@ -40,16 +39,15 @@
       "skills": {
         "benchmark-checklist": "d503ad5dc9cc45742428595d36cabd187e93bee9169a9b1c5b166fcdd9c6f7b0",
         "blast-radius": "05e08d0d95e973a490b9f8a262ce32674c70de1fe3fb3843f0ea500e8bfee122",
-        "correct": "4416a04be13ac307635a61e61753cc8ce337a765583a2def661176c293aa1aea",
+        "correct": "ef2b0f11ca34a59f6c4f2624a9c14f0be68bdda2ac5b0ccc57323b431b41c227",
         "create-verification-skill": "a7bf9d6a3c7bddf9a56f31cc9e876a9a926971070d8e4e51e94b4b493ed49384",
         "how": "1e9f7bbbc6cbe4f16fb44fce8f70c4d14aa2e52429fec0f3938cbf2d3314d264",
-        "maintain-verification-skill": "96268de87cd6d8e932d796dbeec5f31267c4f7289272b75a121ce8d18aa11037",
+        "maintain-verification-skill": "a8d08525fd4e1b25a1adc7d52d923318898a86375d76783f005c8aa6e345a5f6",
         "recall": "86e9ac4c0fd330b59f83c91bfb7547c29c8228c750b421d594f5a29ab8342c7f",
         "review-loop": "3673920e044720d43c39cb90109453a0c8514a61dc97b9959e5e3f770b62e958",
-        "sharpen": "4eb226ea5a4a7d2dc16cf04e78d0e94df90a916a651cdc264c779d72036d966f",
         "show-me-your-work": "99a96d83e7b7af062c9f6b6cb264d314152a35e98711f9ee7dba98ddae0e6295",
         "teach": "b093a24704a48aca97943632c3d556f745bbd0c55cfd4ccde240508ee6e73f0b",
-        "technical-writing": "1205231a2d52e1b3ca8fae74702c2e625101fedc93761de7eaf31499fba15d71",
+        "technical-writing": "cbb2b55b9fe48f9584c4dccc52b96f52db778e81e78d8164425ac10255f8dba0",
         "unslop": "95f87ffe4565ad681db23ee15a1bc59c2468450248acf0d1db1f10ebf52526cd",
         "why": "dd80fe9955b3cc07e7e7ae0e5941ee6208c54fb6cf053ad9da1de55024bd8353"
       }
@@ -59,8 +57,7 @@
       "upstream": "DietrichGebert/ponytail@v5.4.0",
       "skills": {
         "ponytail": "b40d655883ea462755ae12373b59833fce20ba256bc06b0bc4e08dc59ba2ca5d",
-        "ponytail-audit": "e06adf4f4ee04dc135b8ff0ce9f168590c0540c69c02fc76400b6ad3bb11f10e",
-        "ponytail-debt": "576b8ad55b041a9b87e50719534a7148e68752ca02ceec4b1afdf364bf142aa4"
+        "ponytail-audit": "e06adf4f4ee04dc135b8ff0ce9f168590c0540c69c02fc76400b6ad3bb11f10e"
       }
     },
     "agentic-env": {

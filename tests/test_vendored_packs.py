@@ -31,6 +31,9 @@ KEPT: dict[str, tuple[str, ...]] = {
     "mattpocock/skills/code-review/SKILL.md": (
         "Read-only brief: report findings, change nothing.",
         "If a dispatch fails (an error, a quota or rate limit, a timeout, or an axis that returns no report), stop.",
+        "If they didn't name one, take the base branch of the branch's open PR/MR",
+        "the review runs without a spec",
+        "(d) defects, whether or not the spec mentions them",
         (
             "Fetch them by the workflow in `docs/agents/issue-tracker.md` if the repo documents one;"
             " otherwise ask the user how issues are tracked here."
@@ -91,7 +94,6 @@ KEPT: dict[str, tuple[str, ...]] = {
             " if it names none, the **Parent** section alone carries the link."
         ),
     ),
-    "mattpocock/skills/wait-what/SKILL.md": ("CONTEXT.md", "CONTEXT-MAP.md"),
     "mattpocock/skills/wayfinder/SKILL.md": (
         LOAD_GRILLING,
         "(OMP: `read skill://prototype`; Hermes: `skill_view prototype`)",
@@ -117,9 +119,15 @@ KEPT: dict[str, tuple[str, ...]] = {
         "`skill_view` to load a sibling skill",
         "Out of scope without a separate, explicit authorization",
     ),
-    "pstack/skills/correct/SKILL.md": ("This pass is read-only", "commit it only when the user approves"),
+    "pstack/skills/correct/SKILL.md": (
+        "When the user names a mistake, that class is the whole scope.",
+        "This pass is read-only",
+        "commit it only when the user approves",
+    ),
     "pstack/skills/how/SKILL.md": ("`how` is read-only by purpose.",),
     "pstack/skills/maintain-verification-skill/SKILL.md": (
+        "Leave each check's input, assertion, limit and expected result as they are",
+        "Before the first command that can run app code, read the verifier's launch path.",
         "Creating a branch, committing, pushing and opening a PR are four separate effects",
     ),
     "pstack/skills/review-loop/SKILL.md": (
@@ -132,6 +140,7 @@ KEPT: dict[str, tuple[str, ...]] = {
         "(`skill://review-loop/scripts/run_reviewers.py`)",
         "only with the user's go-ahead for that commit",
     ),
+    "pstack/skills/technical-writing/SKILL.md": ("The `pr` skill decides what it contains.",),
     "pstack/skills/teach/SKILL.md": (
         "(`skill://how` and `skill://why` in OMP, `skill_view` in Hermes)",
         "it edits no code and writes no lesson files",

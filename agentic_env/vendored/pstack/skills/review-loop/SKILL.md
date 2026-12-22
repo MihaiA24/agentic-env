@@ -119,7 +119,7 @@ Findings-only runs stop at a validated ledger. Report in-scope findings as open,
 - **Disagree**: say why with evidence (`file:line`, a test, output).
 - **Out of scope or nit**: decline in one line and list it as a follow-up.
 
-Keep a ledger across rounds: id, reviewer, severity, outcome (`fixed`, `disagree`, `declined`) and evidence. Re-run the checks and `git diff --shortstat <base>`. If review grew the diff, cut before the next round. Agree because the finding is right, never to end the loop, and never add tests or extract helpers only to raise a score once the real bugs are fixed.
+Keep a ledger across rounds: id, reviewer, severity, outcome (`fixed`, `disagree`, `declined`) and evidence. Re-run the checks, freeze the change again as in step 4 (the next round reuses this snapshot), and compare `git apply --stat` on its `diff.patch` with round 1's, from the repository root: the snapshot counts new files and leaves out unrelated edits. If review grew the diff, first cut what the intent does not need; if it is still meaningfully larger than before the review, stop and ask the user before another fix or round. Agree because the finding is right, never to end the loop, and never add tests or extract helpers only to raise a score once the real bugs are fixed.
 
 ## 6. Next round or stop
 
@@ -129,6 +129,7 @@ Stop on the first of:
 
 - **Gate met** on the current diff, and you hold no concern of your own.
 - **Stuck**: an item is still disputed after two replies. Show both sides in two or three lines each; the user decides.
+- **Diff grew**: still meaningfully larger than before the review after cutting. Show what grew and why; the user decides.
 - **Budget ended**: report what is open. A spent budget is not an approval.
 
 ## Effects

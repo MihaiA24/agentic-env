@@ -101,12 +101,12 @@ Both prompts must include:
 **Standards sub-agent prompt** adds:
 
 - The list of standards-source files you found in step 3, **plus the bundled `STANDARDS.md` and the smell baseline from step 3**, both pasted in full (the sub-agent has no other access to them).
-- The brief: "Report, per file/hunk where relevant, (a) every place the diff violates a documented standard: cite the standard (file + the rule, e.g. `STANDARDS.md §3`); and (b) any baseline smell you spot: name it and quote the hunk. Distinguish hard violations from judgement calls: documented-standard breaches can be hard, but baseline smells are always judgement calls. A repo standard overrides a bundled lens rule by rule, and both override the baseline. Skip anything tooling enforces. Under 400 words."
+- The brief: "Report, per file/hunk where relevant, (a) every place the diff violates a documented standard: cite the standard (file + the rule, e.g. `STANDARDS.md §3`); and (b) any baseline smell you spot: name it and quote the hunk. Distinguish hard violations from judgement calls: documented-standard breaches can be hard, but baseline smells are always judgement calls. A repo standard overrides a bundled lens rule by rule, and both override the baseline. Skip anything tooling enforces."
 
 **Spec sub-agent prompt** adds:
 
 - The path or fetched contents of the spec, plus the stated intent from step 2 (what the user said this change is for) when that is the spec's only source.
-- The brief: "Report: (a) requirements the spec asked for that are missing or partial; (b) behaviour in the diff that wasn't asked for (scope creep); (c) requirements that look implemented but where the implementation looks wrong. Quote the spec line for each finding. Under 400 words."
+- The brief: "Report: (a) requirements the spec asked for that are missing or partial; (b) behaviour in the diff that wasn't asked for (scope creep); (c) requirements that look implemented but where the implementation looks wrong. Quote the spec line for each finding."
 
 If the spec is missing, skip the Spec sub-agent and note this in the final report.
 

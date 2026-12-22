@@ -157,7 +157,7 @@ interface and its tradeoffs. Stop before implementation.
 
 ## Review in rounds with other models
 
-`/review-loop` sends a frozen snapshot of the change to one or more other models, fixes the findings you would also fix, and reviews again until the gate passes. Put the gate in the prompt. Without one, it runs one reviewer from another provider for at most three rounds and stops when no blocker or should-fix finding is open.
+`/review-loop` sends a frozen snapshot of the change to one or more other models, fixes the findings you would also fix, and reviews again until the gate passes. Put the gate in the prompt. Without one, it runs one reviewer from another provider for at most three rounds and stops when no blocker or should-fix finding is open. It also stops to ask you when its fixes make the change meaningfully larger.
 
 ```text
 /review-loop this branch with a council of [model], [model] and [model].

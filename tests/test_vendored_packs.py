@@ -99,6 +99,7 @@ KEPT: dict[str, tuple[str, ...]] = {
         "write nothing to the tracker until they approve",
         "Wait for explicit authorization to assign it; naming a ticket is not approval to write.",
         "write nothing until they approve",
+        "create them only once they approve",
         "only when the user has authorised it",
         "Never open a PR for it",
         (
@@ -124,6 +125,7 @@ KEPT: dict[str, tuple[str, ...]] = {
     "pstack/skills/review-loop/SKILL.md": (
         "(`skill://code-review/scripts/review_snapshot.py` in OMP, `skill_view` in Hermes)",
         "Commit per round, push, or edit a PR description only when the request names that step.",
+        "stop and ask the user before another fix or round",
     ),
     "pstack/skills/show-me-your-work/SKILL.md": (
         "(`skill://show-me-your-work/scripts/log.sh` in OMP, the path `skill_view` reports in Hermes)",

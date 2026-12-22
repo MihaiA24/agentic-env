@@ -11,7 +11,7 @@
       ],
       "upstream": {
         "repo": "mattpocock/skills",
-        "ref": "b2fb44151ea2afdfc7a15b5928eff495285e2dc4",
+        "ref": "6634aff3416b6cd9cc6ac825ab68349096ff35eb",
         "path": "skills"
       },
       "skills": [
@@ -35,7 +35,7 @@
           "derived_from": [
             {
               "repo": "cursor/plugins",
-              "ref": "dc596cc050ee187d0a3d67360e764e4c8238f543",
+              "ref": "48669ee2546d78385e7ef9373fa389050f03b910",
               "paths": [
                 "pstack/skills/principle-prove-it-works",
                 "pstack/skills/principle-build-the-lever",
@@ -83,7 +83,7 @@
       ],
       "upstream": {
         "repo": "cursor/plugins",
-        "ref": "dc596cc050ee187d0a3d67360e764e4c8238f543",
+        "ref": "48669ee2546d78385e7ef9373fa389050f03b910",
         "path": "pstack"
       },
       "skills": [
@@ -96,7 +96,7 @@
           "derived_from": [
             {
               "repo": "t3dotgg/tstack",
-              "ref": "1a1d7b076a633d31a33b2f3b984b7f9a9351246d",
+              "ref": "b4260d887cf22bd26617cdf86847138577d46414",
               "paths": ["skills/sol-loop", "skills/council"]
             }
           ]
@@ -115,7 +115,7 @@
     },
     {
       "name": "ponytail",
-      "source": "DietrichGebert/ponytail#v5.3.3",
+      "source": "DietrichGebert/ponytail#v5.4.0",
       "label": "ponytail skill",
       "aliases": [
         "ponytail",

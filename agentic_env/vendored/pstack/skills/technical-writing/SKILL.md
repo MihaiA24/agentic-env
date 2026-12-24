@@ -69,6 +69,6 @@ One document, one mode. Don't mix modes. Split and link instead.
 ## Voice and repo specifics
 
 - Run the finished draft through the **unslop** skill as an explicit step. That skill owns the slop-pattern catalog (AI vocabulary, filler, hedging, formatting tells), it is manual, and it does not apply on its own. In Claude Code a manual skill loads only when the user's message names it; without it, apply the rest of this standard and say the cleanup pass did not run.
-- A PR body or a long-form commit message is writing too when a reader is expected to understand the change from it. Every layer except Diátaxis applies. A PR body is a briefing that a reviewer can read in under a minute. Do not paste run logs, SHA lists, or metric tables. Link them. A routine commit message stays out of scope.
+- A PR body or a long-form commit message is writing too when a reader is expected to understand the change from it. Every layer except Diátaxis applies. A PR body is a briefing that a reviewer can read in under a minute. The `pr` skill decides what it contains. Link full run logs, SHA lists, and metric tables instead of pasting them. A routine commit message stays out of scope.
 - Product UI strings are not documentation. Use your product's copy guidelines for those.
 - Match the surrounding file's indentation and code-fence conventions instead of imposing new ones. Write real paths. Make every count or tree claim true at the commit that lands it, and include the command that regenerates it.

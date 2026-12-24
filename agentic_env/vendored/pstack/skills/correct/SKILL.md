@@ -16,7 +16,9 @@ Assume every contributor is an agent that sees only the files it opened, copies 
 
 ## Find the mistake classes
 
-First, read recent commits, reverts, review comments, agent instruction files, and comments that explain workarounds. This pass is read-only: don't reply to, resolve, or label review threads, and don't file anything. Group the mistakes into classes. A class counts once it has happened twice.
+When the user names a mistake, that class is the whole scope. Start from the commit or file they point to, look up only what the guard and its proof need, and skip the history search and the twice rule below.
+
+Otherwise, read recent commits, reverts, review comments, agent instruction files, and comments that explain workarounds. This pass is read-only: don't reply to, resolve, or label review threads, and don't file anything. Group the mistakes into classes. A class counts once it has happened twice.
 
 ## Fix each class at the highest level that works
 
@@ -27,10 +29,10 @@ First, read recent commits, reverts, review comments, agent instruction files, a
 
 ## Fix and prove
 
-Then fix the most frequent classes now, one commit each: prepare each class as one commit-sized change, say what would be committed (files and message), and commit it only when the user approves that commit. Prove each new check fails on a real past mistake. Run the same command locally and in CI; the CI step goes in the working tree with its check, and pushing it is a separate ask. An exception to a rule that bans a pattern goes in the check's configuration, scoped to its file; block disable comments for that rule, so no comment in the code can argue past it. Prove the block: the check still fails on that past mistake with a disable comment on its line, and again with a file-level one. Other exceptions go on the offending line. Each exception carries a reason, an expiry date, and a human's approval. Propose each exception and ask for that approval; never record it yourself.
+Then fix the named class, or else the most frequent ones, now, one commit each: prepare each class as one commit-sized change, say what would be committed (files and message), and commit it only when the user approves that commit. Prove each new check fails on a real past mistake. Run the same command locally and in CI; the CI step goes in the working tree with its check, and pushing it is a separate ask. An exception to a rule that bans a pattern goes in the check's configuration, scoped to its file; block disable comments for that rule, so no comment in the code can argue past it. Prove the block: the check still fails on that past mistake with a disable comment on its line, and again with a file-level one. Other exceptions go on the offending line. Each exception carries a reason, an expiry date, and a human's approval. Propose each exception and ask for that approval; never record it yourself.
 
 ## Keep the rule table
 
-Last, keep a table in the agent instruction file that pairs each rule with what enforces it. Each time the user invokes this after correcting you, fix the mistake and add the rule. If the rule was already there and nothing enforces it, that's a repeat, so fix it at the highest level in the same change. Drop a rule once its mistake can't happen.
+The rule table sits in the agent instruction file and pairs each rule with what enforces it. If the file has one, add the rule for each mistake you fixed. If it has none, show the table you would add, and add it only when the user agrees. A rule that was already there with nothing enforcing it is a repeat: fix it at the highest level in the same change. Drop a rule once its mistake can't happen.
 
-**Reply:** each class with its evidence, the level you picked, and why a higher level didn't work. Then list what waits on the user: each prepared commit, any CI change to push, and any exception to approve.
+**Reply:** each class with its evidence, the level you picked, and why a higher level didn't work. Then list what waits on the user: each prepared commit, any CI change to push, any exception to approve, and the rule table if you offered one.

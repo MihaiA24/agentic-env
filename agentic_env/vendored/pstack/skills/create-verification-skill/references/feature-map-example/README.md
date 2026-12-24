@@ -4,11 +4,11 @@ This directory is the maintained source for verifying the user-facing behavior o
 
 ## Baseline preconditions
 
-- Launch Notes at `http://127.0.0.1:4173` with a disposable data directory.
+- Launch Notes with a disposable data directory, and drive it at the URL that `control-notes doctor` reports: each checkout gets its own port.
 - Set `NOTES_DATA_DIR=/tmp/notes-verify-$RUN_ID` so concurrent runs do not share state.
 - Seed notes titled `Quarterly plan` and `Grocery list`.
 - Put `control-notes` and the `notes` CLI on `PATH`.
-- Run `control-notes doctor` and require the expected URL, data directory, and build revision.
+- Run `control-notes doctor` and require this run's URL, data directory, evidence directory, and build revision.
 - Never drive an instance that was not started by this verification run.
 
 ## Driving conventions
@@ -18,6 +18,7 @@ This directory is the maintained source for verifying the user-facing behavior o
 - Treat every command as literal. Keep quoted names and flags unchanged.
 - Run browser actions through `control-notes browser`.
 - Run terminal actions through `control-notes cli -- <command>`.
+- `control-notes` writes each `artifacts/` path inside the evidence directory that `control-notes doctor` reports, which is outside the checkout.
 - Restore seeded data after a mutation. Do not remove proof artifacts during cleanup.
 
 ## Proof and skip reporting

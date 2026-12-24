@@ -122,24 +122,58 @@ class WizardTests(unittest.TestCase):
                         self.assertEqual((root / ".env.kept").read_text(), value)
                         self.assertEqual(parse_env(env_file)["WIZARD_TOKEN"], value)
 
-    def test_enter_refuses_values_it_cannot_keep_as_written(self) -> None:
+    def test_enter_asks_again_for_values_it_cannot_keep_as_written(self) -> None:
+        typed = "demo's $new # token"
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             wizard = root / "wizard.sh"
             wizard.write_text(wizard_library() + KEEP_TOKEN)
             env_file = root / ".env"
-            for seed in ('"a\\nb"', "'it's'", '"abc', "abc#x", "`x`"):
+            for seed in ('"a\\nb"', "'it's'", "abc#x", "`x`"):
                 for prompt in ("ask", "ask_secret"):
                     with self.subTest(seed=seed, prompt=prompt):
                         original = f"KEEP='existing'\nWIZARD_TOKEN={seed}\n"
                         env_file.write_text(original)
                         result = subprocess.run(
                             ["bash", str(wizard), str(env_file), prompt],
-                            input="\n",
+                            input="\n\n",
                             capture_output=True,
                             text=True,
                             check=False,
                         )
                         self.assertNotEqual(result.returncode, 0)
-                        self.assertIn("WIZARD_TOKEN", result.stderr)
+                        self.assertEqual(result.stderr.count("WIZARD_TOKEN"), 1, result.stderr)
+                        self.assertNotIn(seed, result.stdout + result.stderr)
+                        self.assertEqual(env_file.read_text(), original)
+                        result = subprocess.run(
+                            ["bash", str(wizard), str(env_file), prompt],
+                            input=f"\n{typed}\n",
+                            capture_output=True,
+                            text=True,
+                            check=False,
+                        )
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        self.assertEqual((root / ".env.kept").read_text(), typed)
+                        self.assertEqual(parse_env(env_file), {"KEEP": "existing", "WIZARD_TOKEN": typed})
+
+    def test_values_that_may_span_lines_are_never_partly_replaced(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            wizard = root / "wizard.sh"
+            wizard.write_text(wizard_library() + KEEP_TOKEN)
+            env_file = root / ".env"
+            for seed in ('"abc', '"one\ntwo"', "'one\ntwo'", "`one\ntwo`", '"{\\"a\\": 1,\n\\"b\\": 2}"'):
+                for prompt in ("ask", "ask_secret"):
+                    with self.subTest(seed=seed, prompt=prompt):
+                        original = f"WIZARD_TOKEN={seed}\nKEEP='existing'\n"
+                        env_file.write_text(original)
+                        result = subprocess.run(
+                            ["bash", str(wizard), str(env_file), prompt],
+                            input="typed\n",
+                            capture_output=True,
+                            text=True,
+                            check=False,
+                        )
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertIn("Cannot replace WIZARD_TOKEN", result.stderr)
                         self.assertEqual(env_file.read_text(), original)

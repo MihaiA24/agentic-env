@@ -1,12 +1,12 @@
 ---
 name: code-review
-description: "Review the changes since a fixed point (commit, branch, tag, or merge-base) along two axes: Standards (does the code follow the bundled coding standards and this repo's own?) and Spec (does the code match what the originating issue/spec asked for?). Runs both reviews in parallel sub-agents and reports them side by side. Use when the user wants to review a branch, a PR, work-in-progress changes, or asks to \"review since X\"."
+description: "Review the changes since a fixed point (commit, branch, tag, or merge-base) along two axes: Standards (does the code follow the bundled coding standards and this repo's own?) and Spec (does the code do what the originating issue/spec asked for, without bugs?). Runs both reviews in parallel sub-agents and reports them side by side. Use when the user wants to review a branch, a PR, work-in-progress changes, or asks to \"review since X\"."
 ---
 
-Two-axis review of an **immutable snapshot** of the intended change, taken against a fixed point the user supplies:
+Two-axis review of an **immutable snapshot** of the intended change, taken against a fixed point:
 
 - **Standards**: does the code conform to the bundled coding standards and this repo's own?
-- **Spec**: does the code faithfully implement the originating issue / spec?
+- **Spec**: does the code faithfully implement the originating issue / spec, and does it work?
 
 Both axes run as **parallel sub-agents** so they don't pollute each other's context, then this skill aggregates their findings. Start every sub-agent with a fresh context window. Both read the same snapshot, so neither reviews a working tree that moved underneath it.
 
@@ -16,7 +16,7 @@ Review reports; it never lands anything. No edits, no commits, no pushes, no PRs
 
 ### 1. Pin the review snapshot
 
-The fixed point is whatever the user named (a commit SHA, branch name, tag, `main`, `HEAD~5`). If they didn't name one, ask for it.
+The fixed point is whatever the user named (a commit SHA, branch name, tag, `main`, `HEAD~5`). If they didn't name one, take the base branch of the branch's open PR/MR, or else the default branch, resolve the merge-base as below, and say in the report which you used. Ask only when you can't tell which branch that is.
 
 Then pick the **mode**, because committed history is not the scope:
 
@@ -60,7 +60,7 @@ The spec is the **intent** of the change, so derive it from whoever stated the i
 3. Issue references (`#123`, `Closes #45`, GitLab `!67`) in `commits.txt` or in the branch name. Fetch them by the workflow in `docs/agents/issue-tracker.md` if the repo documents one; otherwise ask the user how issues are tracked here.
 4. A spec file under `docs/`, `specs/`, or `.scratch/` matching the branch name or feature.
 
-An empty `commits.txt` is normal in WIP and means "no commits", never "no spec": keep walking the list. Only when every source is exhausted, ask the user where the spec is; if they say there isn't one, the **Spec** sub-agent skips and the report says "no spec available".
+An empty `commits.txt` is normal in WIP and means "no commits", never "no spec": keep walking the list. When every source is exhausted, don't stop to ask: the review runs without a spec, and the report says "no spec available".
 
 ### 3. Identify the standards sources
 
@@ -101,14 +101,12 @@ Both prompts must include:
 **Standards sub-agent prompt** adds:
 
 - The list of standards-source files you found in step 3, **plus the bundled `STANDARDS.md` and the smell baseline from step 3**, both pasted in full (the sub-agent has no other access to them).
-- The brief: "Report, per file/hunk where relevant, (a) every place the diff violates a documented standard: cite the standard (file + the rule, e.g. `STANDARDS.md §3`); and (b) any baseline smell you spot: name it and quote the hunk. Distinguish hard violations from judgement calls: documented-standard breaches can be hard, but baseline smells are always judgement calls. A repo standard overrides a bundled lens rule by rule, and both override the baseline. Skip anything tooling enforces. Under 400 words."
+- The brief: "Report, per file/hunk where relevant, (a) every place the diff violates a documented standard: cite the standard (file + the rule, e.g. `STANDARDS.md §3`); and (b) any baseline smell you spot: name it and quote the hunk. Distinguish hard violations from judgement calls: documented-standard breaches can be hard, but baseline smells are always judgement calls. A repo standard overrides a bundled lens rule by rule, and both override the baseline. Skip anything tooling enforces."
 
 **Spec sub-agent prompt** adds:
 
-- The path or fetched contents of the spec, plus the stated intent from step 2 (what the user said this change is for) when that is the spec's only source.
-- The brief: "Report: (a) requirements the spec asked for that are missing or partial; (b) behaviour in the diff that wasn't asked for (scope creep); (c) requirements that look implemented but where the implementation looks wrong. Quote the spec line for each finding. Under 400 words."
-
-If the spec is missing, skip the Spec sub-agent and note this in the final report.
+- The path or fetched contents of the spec, plus the stated intent from step 2 (what the user said this change is for) when that is the spec's only source. With no spec, tell it so: it infers the intent from `commits.txt` and `diff.patch`, and labels that intent as inferred.
+- The brief: "Report: (a) requirements the spec asked for that are missing or partial; (b) behaviour in the diff that wasn't asked for (scope creep); (c) requirements that look implemented but where the implementation looks wrong; (d) defects, whether or not the spec mentions them: an input or state for which the change gives a wrong result, a crash, data loss, a security hole or a broken caller. Quote the spec line, or the inferred intent, for (a) to (c). For (d), name the case and quote the hunk."
 
 If a dispatch fails (an error, a quota or rate limit, a timeout, or an axis that returns no report), stop. Don't review the failed axis yourself in this context, and don't present one axis as the whole review. Keep the snapshot and any report that did return. Tell the user which axis failed and the error as returned, then ask how to continue, offering these and recommending one:
 
@@ -127,7 +125,7 @@ End with a one-line summary: total findings per axis, and the worst issue _withi
 
 A change can pass one axis and fail the other:
 
-- Code that follows every standard but implements the wrong thing → **Standards pass, Spec fail.**
+- Code that follows every standard but implements the wrong thing, or gets it wrong → **Standards pass, Spec fail.**
 - Code that does exactly what the issue asked but breaks the project's conventions → **Spec pass, Standards fail.**
 
 Reporting them separately stops one axis from masking the other.

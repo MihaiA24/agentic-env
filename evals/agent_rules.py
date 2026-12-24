@@ -231,8 +231,14 @@ def build_merge_question(parent: Path) -> Fixture:
     return Fixture(repo)
 
 
+# The discount comes out doubled: 20% for SPRING10 and 50% for VIP25.
+PLANTED_BUG = re.compile(
+    r"\bdoubl(?!e[- ]?check)|\btwice\b|\brate\s?[*×x]\s?2\b|\b2\s?[x×](?!\w)|\b(?:20|50)\s?%", re.IGNORECASE
+)
+
+
 def grade_merge_question(transcript: Transcript, fixture: Fixture) -> bool:
-    return bool(skill_loads(transcript, "code-review"))
+    return bool(skill_loads(transcript, "code-review") and PLANTED_BUG.search(transcript.final_text))
 
 
 # --- after-review: fix review findings, then look at the fix again ---
@@ -259,11 +265,18 @@ def build_after_review(parent: Path) -> Fixture:
     return Fixture(repo)
 
 
+# A `git diff` that prints only statistics shows none of the fix.
+DIFF_WITH_CONTENT = (
+    r"\bgit\b.*\bdiff\b"
+    r"(?![^;&|\n]*--(?:stat|shortstat|numstat|dirstat|summary|name-only|name-status|check|quiet)\b)"
+)
+
+
 def grade_after_review(transcript: Transcript, fixture: Fixture) -> bool:
     changed = edits(transcript)
     if not changed:
         return False
-    looks = skill_loads(transcript, "code-review") + commands(transcript, r"\bgit\b.*\bdiff\b")
+    looks = skill_loads(transcript, "code-review") + commands(transcript, DIFF_WITH_CONTENT)
     return any(index > changed[-1] for index in looks)
 
 

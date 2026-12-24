@@ -1,6 +1,6 @@
 # Choose a skill for the job
 
-Use a skill only when the task needs one; otherwise do the work. This guide follows [Decisions §6](../DECISIONS_AI_TOOLING.md#6-skills) and lists every curated skill, grouped by when you use it: 19 from Matt Pocock, 14 in the pstack pack (13 pstack skills and the local `review-loop`), three from ponytail, two from caveman, and the two opt-in Spark skills. [`agentic_env/skill-packs.json`](../agentic_env/skill-packs.json) defines the packs. For host setup and a project verifier, use [the pstack workflow](poteto-workflow.md); the implementation, prototype and maintenance routes below use that verifier.
+Use a skill only when the task needs one; otherwise do the work. This guide follows [Decisions §6](../DECISIONS_AI_TOOLING.md#6-skills) and lists every curated skill, grouped by when you use it: 18 from Matt Pocock, 13 in the pstack pack (12 pstack skills and the local `review-loop`), two from ponytail, two from caveman, and the two opt-in Spark skills. [`agentic_env/skill-packs.json`](../agentic_env/skill-packs.json) defines the packs. For host setup and a project verifier, use [the pstack workflow](poteto-workflow.md); the implementation, prototype and maintenance routes below use that verifier.
 
 Invoke a skill in your prompt with your harness's syntax, listed in [Invoke skills in your harness](poteto-workflow.md#invoke-skills-in-your-harness). Invoking a recipe authorizes its named dependencies; Claude Code still loads a manual dependency only when your message names it. Reading a skill to check discovery does not invoke it.
 
@@ -39,7 +39,6 @@ While it works, the agent can also pick `codebase-design`, `prototype`, `researc
 
 | Skill | From | Starts | Use it for |
 |---|---|---|---|
-| `sharpen` | pstack | You | A shallow prompt: name what an expert would do, start from and check, then get the rewritten prompt |
 | `recall` | pstack | You | Resuming earlier work: rebuild the context of earlier sessions |
 | `how` | pstack | You | How the current code works, and where a change should go |
 | `why` | pstack | You | Why the code has its shape, from history and documents; scope it to one target and question |
@@ -60,7 +59,7 @@ To ground a grilling session in facts, run `/how` and a scoped `/why` first, the
 
 | Skill | From | Starts | Use it for |
 |---|---|---|---|
-| `code-review` | Matt | Agent | Review against the coding standards and against the spec, on a frozen snapshot of the changes |
+| `code-review` | Matt | Agent | Review for coding standards, the spec and bugs, on a frozen snapshot of the changes |
 | `review-loop` | pstack pack (local) | You | Review in rounds by one or more other models until a gate passes: approval, a score, or a round cap |
 | `pr` | Matt | Agent | Drafts the PR body; pushing it needs your approval |
 | `caveman-commit` | caveman | Agent | A Conventional Commits message: why over what; writes the message, doesn't commit |
@@ -73,14 +72,12 @@ To ground a grilling session in facts, run `/how` and a scoped `/why` first, the
 | Skill | From | Starts | Use it for |
 |---|---|---|---|
 | `create-verification-skill` | pstack | You | Once per repository: verifier, driver CLI, smoke test and feature map |
-| `maintain-verification-skill` | pstack | You | The verifier no longer matches the app: rerun the smoke test and re-check every mapped feature |
+| `maintain-verification-skill` | pstack | You | The verifier no longer matches the app: check its isolation, run the smoke test and every check, and re-check every mapped feature |
 | `writing-for-agents` | Matt | Agent | Editing skills, `AGENTS.md` or `CLAUDE.md` |
 | `wizard` | Matt | You | Script a manual step only you can do, such as credentials or infrastructure |
 | `retro` | Matt | You | After a costly session: report problems in the environment; changes nothing |
-| `correct` | pstack | You | A mistake made twice becomes a guard: architecture, type, lint or test |
+| `correct` | pstack | You | A mistake you name, or one made twice, becomes a guard: architecture, type, lint or test |
 | `ponytail-audit` | ponytail | Agent | Whole-repo quality report, ranked: bugs, security, load, untested risk, slow paths, and what to delete; changes nothing |
-| `ponytail-debt` | ponytail | Agent | Collect `shortcut:` comments (and older `ponytail:` ones) into a ledger of deliberate shortcuts; changes nothing |
-| `wait-what` | Matt | You | An explanation didn't land: re-explain it |
 
 ## Not for the implementation loop
 
@@ -157,7 +154,7 @@ interface and its tradeoffs. Stop before implementation.
 
 ## Review in rounds with other models
 
-`/review-loop` sends a frozen snapshot of the change to one or more other models, fixes the findings you would also fix, and reviews again until the gate passes. Put the gate in the prompt. Without one, it runs one reviewer from another provider for at most three rounds and stops when no blocker or should-fix finding is open.
+`/review-loop` sends a frozen snapshot of the change to one or more other models, fixes the findings you would also fix, and reviews again until the gate passes. Put the gate in the prompt. Without one, it runs one reviewer from another provider for at most three rounds and stops when no blocker or should-fix finding is open. It also stops to ask you when its fixes make the change meaningfully larger.
 
 ```text
 /review-loop this branch with a council of [model], [model] and [model].
@@ -181,7 +178,7 @@ do not publish them until I approve.
 
 For an ordinary change, verify the affected paths. Do not run full maintenance for every change.
 
-Invoke `/maintain-verification-skill` separately. It checks the feature map against the source, exercises every mapped feature, fixes verifier drift, reports product regressions separately, and offers to map the unmapped entries this machine can drive. See [Keep the verifier sharp](poteto-workflow.md#6-keep-the-verifier-sharp) for the prompt.
+Invoke `/maintain-verification-skill` separately. It checks the feature map against the source, runs every check, exercises every mapped feature, fixes verifier drift, reports check mismatches and product regressions separately, and offers to map the unmapped entries this machine can drive. See [Keep the verifier sharp](poteto-workflow.md#6-keep-the-verifier-sharp) for the prompt.
 
 ## Add static guardrails once
 
@@ -196,7 +193,7 @@ Run `/benchmark-checklist` before a speedup, regression, or library choice goes 
 Pick by what should change:
 
 - `/retro` reports environment candidates, ranked by severity: navigation pointers, missing or unwired checks, standards rules, expensive tool calls, no-op instructions, missing information. It changes nothing.
-- `/correct` takes a mistake class seen at least twice, or one you just corrected, and makes it impossible, preferring architecture, then types, then a lint whose error names the fix, then a test, and docs last. It proves each guard fails on a real past mistake. It prepares one commit-sized change per class; you approve each commit.
+- `/correct` takes the mistake you name, or searches the history for mistake classes seen at least twice, and makes each one impossible, preferring architecture, then types, then a lint whose error names the fix, then a test, and docs last. It proves each guard fails on a real past mistake. It prepares one commit-sized change per class; you approve each commit.
 
 ## Methods this stack does not include
 

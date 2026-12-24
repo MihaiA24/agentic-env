@@ -11,7 +11,7 @@
       ],
       "upstream": {
         "repo": "mattpocock/skills",
-        "ref": "b2fb44151ea2afdfc7a15b5928eff495285e2dc4",
+        "ref": "6634aff3416b6cd9cc6ac825ab68349096ff35eb",
         "path": "skills"
       },
       "skills": [
@@ -31,11 +31,11 @@
         { "name": "tdd", "description": "Test-first development on request: the red-green loop and its rules" },
         {
           "name": "code-review",
-          "description": "Review changes since a commit against standards and spec",
+          "description": "Review changes since a commit against standards and spec, and for bugs",
           "derived_from": [
             {
               "repo": "cursor/plugins",
-              "ref": "dc596cc050ee187d0a3d67360e764e4c8238f543",
+              "ref": "48669ee2546d78385e7ef9373fa389050f03b910",
               "paths": [
                 "pstack/skills/principle-prove-it-works",
                 "pstack/skills/principle-build-the-lever",
@@ -54,8 +54,7 @@
         { "name": "resolving-merge-conflicts", "description": "Resolve an in-progress merge or rebase conflict from both sides' intent" },
         { "name": "writing-for-agents", "description": "How to write skills, AGENTS.md, and docs an agent reads" },
         { "name": "improve-codebase-architecture", "description": "Report deepening opportunities, then grill the one you pick" },
-        { "name": "wizard", "description": "Generate a bash wizard for a manual procedure" },
-        { "name": "wait-what", "description": "Ask for the last message to be re-pitched in plain terms" }
+        { "name": "wizard", "description": "Generate a bash wizard for a manual procedure" }
       ]
     },
     {
@@ -83,7 +82,7 @@
       ],
       "upstream": {
         "repo": "cursor/plugins",
-        "ref": "dc596cc050ee187d0a3d67360e764e4c8238f543",
+        "ref": "48669ee2546d78385e7ef9373fa389050f03b910",
         "path": "pstack"
       },
       "skills": [
@@ -96,7 +95,7 @@
           "derived_from": [
             {
               "repo": "t3dotgg/tstack",
-              "ref": "1a1d7b076a633d31a33b2f3b984b7f9a9351246d",
+              "ref": "b4260d887cf22bd26617cdf86847138577d46414",
               "paths": ["skills/sol-loop", "skills/council"]
             }
           ]
@@ -109,13 +108,12 @@
         { "name": "show-me-your-work", "description": "TSV decision log for long or unattended runs" },
         { "name": "recall", "description": "Rebuild recent working context into a current-state brief" },
         { "name": "benchmark-checklist", "description": "Vet a measured perf number before you report or act on it" },
-        { "name": "correct", "description": "Turn mistakes agents repeat into guards that make them impossible" },
-        { "name": "sharpen", "description": "Deepen a task without widening it, then rewrite the prompt" }
+        { "name": "correct", "description": "Turn mistakes agents repeat into guards that make them impossible" }
       ]
     },
     {
       "name": "ponytail",
-      "source": "DietrichGebert/ponytail#v5.3.3",
+      "source": "DietrichGebert/ponytail#v5.4.0",
       "label": "ponytail skill",
       "aliases": [
         "ponytail",
@@ -124,8 +122,7 @@
       "upstream": { "path": "skills" },
       "skills": [
         { "name": "ponytail", "description": "Smallest change that fully solves the task; names what it skipped" },
-        { "name": "ponytail-audit", "description": "Whole-repo quality audit: bugs, risk, load, tests, speed, what to cut" },
-        { "name": "ponytail-debt", "description": "Collect shortcut: (and older ponytail:) comments into a debt ledger" }
+        { "name": "ponytail-audit", "description": "Whole-repo quality audit: bugs, risk, load, tests, speed, what to cut" }
       ]
     },
     {
@@ -152,6 +149,9 @@
     "reflect",
     "ponytail-gain",
     "ponytail-help",
-    "ponytail-review"
+    "ponytail-review",
+    "ponytail-debt",
+    "sharpen",
+    "wait-what"
   ]
 }

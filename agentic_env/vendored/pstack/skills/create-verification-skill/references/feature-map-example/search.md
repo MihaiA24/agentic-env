@@ -21,9 +21,8 @@ Search lets a user find notes by title or body text, inspect a matching note, an
 
 Preconditions:
 
-- Notes is healthy at `http://127.0.0.1:4173`.
-- The disposable data directory contains `Quarterly plan` with body text `Draft budget`.
-- `control-notes doctor` reports the expected URL and data directory.
+- `control-notes doctor` reports Notes healthy, with this run's URL and disposable data directory.
+- That directory contains `Quarterly plan` with body text `Draft budget`.
 
 - **Toolbar entry.** Choose the `Search` button. Run `control-notes browser click --role button --name "Search"`. A dialog named `Search notes` appears with focus in its searchbox.
 - **Keyboard entry.** Close the dialog, focus the page, and press `/`. Run `control-notes browser press --key "/"`. The same dialog appears and the page does not insert a slash.

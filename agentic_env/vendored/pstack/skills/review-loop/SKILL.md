@@ -46,7 +46,7 @@ When intent or scope is your guess, ask before round 1. Every round grades again
 
 ## 3. Reviewers
 
-1. Models the user named, resolved to exact selectors with `omp models find <substring>`.
+1. Models the user named, resolved to exact selectors with the `selector` field of `omp models find <substring> --json`.
 2. Otherwise, from `omp models --json`: for a single reviewer, the newest flagship of a provider other than the one driving this session; for a panel, the newest flagship from each of up to three providers.
 
 A `:level` suffix sets reasoning effort (`<provider>/<model>:high`). Report a named model that is missing, or a panel that reaches one provider only, and wait for the user's choice of replacement.
@@ -95,9 +95,9 @@ S1 [blocker|should|nit] <file>:<line> <claim>. Fix: <suggestion>
 <each file under tree/ a reader needs, headed by its path>
 ```
 
-From round 2, add above the diff: the ledger, the change since the previous round (`git diff --no-index <previous>/tree <current>/tree`), and "Review open ids and changed code only. Mark each old id `resolved` or `still open: <reason>`." A reviewer joining late gets the round 1 prompt.
+From round 2, add above the diff: the ledger, the change since the previous round (`git diff --no-index <previous>/tree <current>/tree`), and "Review open ids and changed code only. Mark each old id `resolved` or `still open: <reason>`." A reviewer joining late gets the full round 1 form instead, built on the current snapshot, in its own runner call with its own `--output` directory.
 
-When the material is too large for one prompt, split it into named scopes and run every reviewer over each scope. All reviewers in a round get the same bytes.
+When the material is too large for one prompt, split it into named scopes and run every reviewer over each scope. Apart from a late joiner, all reviewers in a round get the same bytes.
 
 Dispatch as one background job:
 
@@ -107,7 +107,9 @@ python3 <this skill's directory>/scripts/run_reviewers.py \
   --model <selector> [--model <selector> ...] [--attach <screenshot.png> ...]
 ```
 
-It writes one `reviewer-N.review.md` per reviewer, and `reviewers.json` with each requested selector, the provider and model that answered, and any substitution. `--attach` sends images to every reviewer, for UI work; the runner copies them into the output directory before dispatch and records each copy's hash, so every reviewer sees the same bytes. Exit 2 means too few models answered (one for a single reviewer, two distinct for a panel); exit 3 means no `omp` CLI. Both block the round: report the failure. A timeout, an error or an empty reply is never an approval.
+It writes one `reviewer-N.review.md` per reviewer, and `reviewers.json` with each requested selector, the provider and model that answered, and any substitution. `--attach` sends images to every reviewer, for UI work; the runner copies them into the output directory before dispatch and records each copy's hash, so every reviewer sees the same bytes. Exit 2 means too few models answered in that call (one when the call names one model, two distinct when it names more); exit 3 means no `omp` CLI. Both block the round: report the failure. A timeout, an error or an empty reply is never an approval. The runner refuses an existing `--output` directory, so give each retry a new one.
+
+The runner counts one call at a time. When a panel round takes several calls, such as a late joiner or a retry, count the distinct models across their `distinct_models` lists, which leave out reviewers that failed. Fewer than two blocks the round, even when every call exits 0.
 
 ## 5. Answer findings
 
@@ -119,7 +121,7 @@ Findings-only runs stop at a validated ledger. Report in-scope findings as open,
 - **Disagree**: say why with evidence (`file:line`, a test, output).
 - **Out of scope or nit**: decline in one line and list it as a follow-up.
 
-Keep a ledger across rounds: id, reviewer, severity, outcome (`fixed`, `disagree`, `declined`) and evidence. Re-run the checks and `git diff --shortstat <base>`. If review grew the diff, cut before the next round. Agree because the finding is right, never to end the loop, and never add tests or extract helpers only to raise a score once the real bugs are fixed.
+Keep a ledger across rounds: id, reviewer, severity, outcome (`fixed`, `disagree`, `declined`) and evidence. Re-run the checks, freeze the change again as in step 4 (the next round reuses this snapshot), and compare `git apply --stat` on its `diff.patch` with round 1's, from the repository root: the snapshot counts new files and leaves out unrelated edits. If review grew the diff, first cut what the intent does not need; if it is still meaningfully larger than before the review, stop and ask the user before another fix or round. Agree because the finding is right, never to end the loop, and never add tests or extract helpers only to raise a score once the real bugs are fixed.
 
 ## 6. Next round or stop
 
@@ -129,6 +131,7 @@ Stop on the first of:
 
 - **Gate met** on the current diff, and you hold no concern of your own.
 - **Stuck**: an item is still disputed after two replies. Show both sides in two or three lines each; the user decides.
+- **Diff grew**: still meaningfully larger than before the review after cutting. Show what grew and why; the user decides.
 - **Budget ended**: report what is open. A spent budget is not an approval.
 
 ## Effects
@@ -145,6 +148,6 @@ One row per reviewer, named by the model that answered, then the ledger, the dif
 | <provider>/<model> | CHANGES 7/10 | APPROVE 9/10 |
 ```
 
-Write `no score` where a reviewer gave none. Call the review multi-model only when `reviewers.json` lists two or more distinct models.
+Write `no score` where a reviewer gave none. Call the review multi-model only when the `distinct_models` lists of a round name two or more models between them.
 
 Adapted from Tstack's `sol-loop` and `council` (MIT, see `LICENSE`).

@@ -68,6 +68,7 @@ KEPT: dict[str, tuple[str, ...]] = {
     "mattpocock/skills/retro/SKILL.md": (
         "(OMP: `read skill://writing-for-agents`; Hermes: `skill_view writing-for-agents`)",
         "A retro reports; it lands nothing.",
+        "Read a named past session with `archive.transcript(<id>)`",
     ),
     "mattpocock/skills/tdd/SKILL.md": (
         LOAD_CODEBASE_DESIGN,
@@ -123,21 +124,38 @@ KEPT: dict[str, tuple[str, ...]] = {
         "When the user names a mistake, that class is the whole scope.",
         "This pass is read-only",
         "commit it only when the user approves",
+        "show the table you would add, and add it only when the user agrees",
+    ),
+    "pstack/skills/create-verification-skill/SKILL.md": (
+        "The CLI redacts passwords, tokens and keys before it prints a result or writes an artifact.",
+        "Run state and evidence live where git and the repo's linter, formatter and type checker do not read them",
+        "directly as a file, because `skill_view` refuses an untrusted path",
+    ),
+    "pstack/skills/create-verification-skill/references/feature-map-example/README.md": (
+        "drive it at the URL that `control-notes doctor` reports",
+        "writes each `artifacts/` path inside the evidence directory that `control-notes doctor` reports",
     ),
     "pstack/skills/how/SKILL.md": ("`how` is read-only by purpose.",),
     "pstack/skills/maintain-verification-skill/SKILL.md": (
         "Leave each check's input, assertion, limit and expected result as they are",
         "Before the first command that can run app code, read the verifier's launch path.",
         "Creating a branch, committing, pushing and opening a PR are four separate effects",
+        "With any outcome, name the open check mismatches and product regressions beside it.",
     ),
+    "pstack/skills/recall/SKILL.md": ("Read each matching session with `archive.transcript(<id>)`",),
     "pstack/skills/review-loop/SKILL.md": (
         "(`skill://code-review/scripts/review_snapshot.py` in OMP, `skill_view` in Hermes)",
+        "Apart from a late joiner, all reviewers in a round get the same bytes.",
+        "The runner refuses an existing `--output` directory, so give each retry a new one.",
+        "Fewer than two blocks the round, even when every call exits 0.",
         "Commit per round, push, or edit a PR description only when the request names that step.",
         "stop and ask the user before another fix or round",
     ),
     "pstack/skills/show-me-your-work/SKILL.md": (
         "(`skill://show-me-your-work/scripts/log.sh` in OMP, the path `skill_view` reports in Hermes)",
         "(`skill://review-loop/scripts/run_reviewers.py`)",
+        "Hermes runs the same runner",
+        "The runner refuses an existing `--output` directory, so give each later call a new one",
         "only with the user's go-ahead for that commit",
     ),
     "pstack/skills/technical-writing/SKILL.md": ("The `pr` skill decides what it contains.",),
@@ -145,6 +163,7 @@ KEPT: dict[str, tuple[str, ...]] = {
         "(`skill://how` and `skill://why` in OMP, `skill_view` in Hermes)",
         "it edits no code and writes no lesson files",
     ),
+    "pstack/skills/unslop/SKILL.md": ("Make one pass over the finished draft",),
     "pstack/skills/why/SKILL.md": ("`why` is read-only.",),
 }
 

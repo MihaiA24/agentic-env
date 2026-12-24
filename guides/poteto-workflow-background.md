@@ -103,9 +103,9 @@ The generated `SKILL.md` has CLI, launch, doctor, drive, debug, evidence, and cl
 
 An agent trusts a check's answer instead of re-verifying the scenario in a loop. That trust is why you approve each check with a fresh agent first.
 
-### Step 4: agents must not edit expected results
+### Step 4: agents must not edit approved checks
 
-The second `AGENTS.md` rule is what makes a check worth trusting. An agent that can rewrite the expected result can make any check pass.
+The second `AGENTS.md` rule is what makes a check worth trusting. An agent that can rewrite a check's input, assertion, limit or expected result can make any check pass.
 
 ### Step 6: maintenance can change an expected result
 
@@ -117,7 +117,7 @@ The guide treats the verifier as product code, because every later step depends 
 
 ### Upgrade an older verifier
 
-A verifier from an older generator can lack parts that step 2 now requires, such as the smoke test or the proofs for failure output and parallel runs. If the verifier has a feature map, add this sentence to the [step 6](poteto-workflow.md#6-keep-the-verifier-sharp) prompt: `Read the installed create-verification-skill, list what the verifier lacks, and wait for my answer before you edit.` Without a feature map, `/maintain-verification-skill` stops. Extend that verifier with the generator instead:
+A verifier from an older generator can lack parts that step 2 now requires, such as the smoke test or the proofs for failure output and parallel runs. If the verifier has a feature map, add this to the [step 6](poteto-workflow.md#6-keep-the-verifier-sharp) prompt: `Read the installed create-verification-skill, list what the verifier lacks, and wait for my answer before you edit. Then add the parts I approve and rerun the proofs that cover them.` Without a feature map, `/maintain-verification-skill` stops. Extend that verifier with the generator instead:
 
 ```text
 /create-verification-skill for this repository. A verifier already

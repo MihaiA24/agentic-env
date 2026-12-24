@@ -33,6 +33,6 @@ Then fix the named class, or else the most frequent ones, now, one commit each: 
 
 ## Keep the rule table
 
-Last, keep a table in the agent instruction file that pairs each rule with what enforces it. Each time the user invokes this after correcting you, fix the mistake and add the rule. If the rule was already there and nothing enforces it, that's a repeat, so fix it at the highest level in the same change. Drop a rule once its mistake can't happen.
+The rule table sits in the agent instruction file and pairs each rule with what enforces it. If the file has one, add the rule for each mistake you fixed. If it has none, show the table you would add, and add it only when the user agrees. A rule that was already there with nothing enforcing it is a repeat: fix it at the highest level in the same change. Drop a rule once its mistake can't happen.
 
-**Reply:** each class with its evidence, the level you picked, and why a higher level didn't work. Then list what waits on the user: each prepared commit, any CI change to push, and any exception to approve.
+**Reply:** each class with its evidence, the level you picked, and why a higher level didn't work. Then list what waits on the user: each prepared commit, any CI change to push, any exception to approve, and the rule table if you offered one.

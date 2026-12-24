@@ -19,9 +19,8 @@ Create note lets a user save a titled note from the browser or CLI, cancel an un
 
 Preconditions:
 
-- Notes is healthy at `http://127.0.0.1:4173`.
+- `control-notes doctor` reports Notes healthy, with this run's URL and disposable data directory.
 - No note is titled `Release checklist`.
-- `control-notes doctor` reports the expected URL and disposable data directory.
 
 - **Keyboard entry.** From the note list with focus outside editable fields, run `control-notes browser press --key "n"`. Require a blank `Note editor` with focus in the `Title` textbox. Close it with `control-notes browser click --role button --name "Cancel"` and confirm the note list returns.
 - **Toolbar entry.** Choose `New note`. Run `control-notes browser click --role button --name "New note"`. A blank `Note editor` appears with focus in the `Title` textbox.

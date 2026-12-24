@@ -12,17 +12,11 @@ Edit text to remove AI patterns. Scan for the patterns below, then rewrite. Pres
 
 Manual only. If this skill loaded without the user asking for it, stop and say so instead of editing anything; a runtime that ignores `disable-model-invocation` is not an invocation. A user-invoked recipe that composes it by name, or `technical-writing` running its cleanup step, is a real invocation and proceeds normally.
 
-There is no "always apply": a rule that fires on every token gets ignored, and blanket rewriting damages text that was fine. Run it when a recipe names it or the user asks:
-
-- A prose deliverable is about to be handed over: a report, a PR body, a design doc, a README, a changelog entry.
-- A skill names it as its cleanup step. `blast-radius` writeups, `why` answers, `show-me-your-work` logs and documentation work all route their final prose through it.
-- The user asks for an editing pass on existing text.
-
-Composing it into a recipe means one pass over the finished draft, before it is handed back. Not a running filter on every message, and not a pass over files the task never touched.
+Make one pass over the finished draft, before it is handed back, and only over files the task touched.
 
 ## What not to touch
 
-The rules are diagnostics for prose that says nothing, not a blacklist to sweep. Each hit is a question ("does this word earn its place here?"), and the answer is sometimes yes. Never change:
+Each hit is a question, not an order. Never change:
 
 - **Domain vocabulary.** A term the project defines and uses (in a glossary, `CONTEXT.md`, an ADR, or consistently across the codebase) stays, even when it appears on a list below. Renaming it breaks the reader's mapping to the code.
 - **Identifiers and literals.** Symbol names, file paths, commands, flags, config keys, error strings, code blocks and anything inside them.
@@ -34,7 +28,7 @@ No mechanical passes. Don't regex a word list out of a file, don't normalize pun
 
 ## Patterns to detect and fix
 
-Rule numbers are stable ids that other skills cite. A removed rule leaves a gap, and renumbering silently breaks every citation. Keep the numbers as they are; if a rule stops applying, leave its number in place.
+Rule numbers are stable ids that other skills cite. A removed rule leaves a gap.
 
 3. No trailing "-ing" phrases that add no fact ("highlighting...", "ensuring...").
 5. No vague attributions ("experts believe"). Name the source or delete.

@@ -6,10 +6,11 @@ import hashlib
 import json
 import re
 import secrets
+import signal
 import subprocess
 import tempfile
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -37,30 +38,75 @@ def _listening_url(process: subprocess.Popen[bytes], log: Path, name: str) -> st
 
 
 @contextmanager
+def handle_interrupts(*, defer: bool = False) -> Iterator[None]:
+    # A blocked signal mask would be inherited by a child spawned inside the critical section.
+    first: int | None = None
+
+    def interrupt(signum: int, _frame: object) -> None:
+        nonlocal first
+        if first is not None:
+            return
+        first = signum
+        if not defer:
+            if signum == signal.SIGINT:
+                raise KeyboardInterrupt
+            raise SystemExit(128 + signum)
+
+    previous = {}
+    try:
+        for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+            if sig == signal.SIGTERM or signal.getsignal(sig) != signal.SIG_IGN:
+                previous[sig] = signal.signal(sig, interrupt)
+        yield
+    finally:
+        for sig, handler in previous.items():
+            signal.signal(sig, handler)
+        if defer and first is not None:
+            signal.raise_signal(first)
+
+
+@contextmanager
+def managed_process(
+    start: Callable[[], subprocess.Popen[bytes]], stop_timeout: float
+) -> Iterator[subprocess.Popen[bytes]]:
+    process = None
+    try:
+        with handle_interrupts(defer=True):
+            process = start()
+        yield process
+    finally:
+        if process is not None:
+            with handle_interrupts(defer=True), process:
+                if process.poll() is None:
+                    process.terminate()
+                    try:
+                        process.wait(stop_timeout)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                        process.wait()
+
+
+@contextmanager
 def _serve(
     omp: Path, name: str, arguments: list[str], home: Path, env: dict[str, str], log: Path, stop_timeout: float
 ) -> Iterator[str]:
     command = [str(omp), name, "serve", "--bind=127.0.0.1:0", *arguments]
-    with log.open("wb") as output:
-        # In its own session, Ctrl-C reaches only the parent, which then stops the services in order.
-        process = subprocess.Popen(
-            command,
-            cwd=home,
-            env=env,
-            stdin=subprocess.DEVNULL,
-            stdout=output,
-            stderr=subprocess.STDOUT,
-            start_new_session=True,
-        )
-    try:
+
+    def start() -> subprocess.Popen[bytes]:
+        # Ctrl-C reaches only the launcher, which stops the services in order.
+        with log.open("wb") as output:
+            return subprocess.Popen(
+                command,
+                cwd=home,
+                env=env,
+                stdin=subprocess.DEVNULL,
+                stdout=output,
+                stderr=subprocess.STDOUT,
+                start_new_session=True,
+            )
+
+    with managed_process(start, stop_timeout) as process:
         yield _listening_url(process, log, name)
-    finally:
-        process.terminate()
-        try:
-            process.wait(stop_timeout)
-        except subprocess.TimeoutExpired:
-            process.kill()
-            process.wait()
 
 
 @contextmanager

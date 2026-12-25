@@ -30,6 +30,7 @@ ENTRIES = {
     "install-skills": "install_skills_mcps",
     "configure": "configure_agent_mcps",
     "configure-acp": "configure_acp",
+    "omp-isolated": "isolated_omp",
     "stack-doctor": "stack_doctor",
     "drift": "skill_drift",
 }
@@ -231,7 +232,7 @@ def doctor(port: int | None = None, current: str | None = None) -> dict[str, Any
         "evidence_directory": str(EVIDENCE),
         "process": "short-lived CLI; no persistent instance",
         "ports": [] if port is None else [{"port": port, "owners": listeners}],
-        "port_owner": "not applicable: this repository declares no TCP listeners" if port is None else listeners,
+        "port_owner": "not applicable: helper drives start no TCP listeners" if port is None else listeners,
         "build": "current" if fresh else "stale" if built else "not-launched",
         "fingerprint": current,
         "built_fingerprint": built.get("fingerprint"),

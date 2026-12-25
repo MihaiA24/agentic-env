@@ -1,6 +1,6 @@
 ---
 name: verify-agentic-env
-description: Verify agentic-env CLI changes through checkout-isolated user commands, persisted-file evidence, and the maintained feature map. Use for copier, installer/picker, MCP/ACP configuration, bootstrap/update, or doctor/drift behavior proof.
+description: Verify agentic-env CLI changes through checkout-isolated user commands, persisted-file evidence, and the maintained feature map. Use for copier, installer/picker, MCP/ACP configuration, OMP isolation, bootstrap/update, or doctor/drift behavior proof.
 ---
 
 # Verify agentic-env
@@ -19,7 +19,9 @@ python3 "$V" doctor
 
 `launch` runs `uv sync --frozen`, including the existing pytest dependency, in its own workspace environment. Ready means exit 0 and doctor JSON with `ready: true`, `build: "current"`, matching `fingerprint`/`built_fingerprint`, and this checkout's canonical path. It is not merely a successful dependency download. Finish source, test and verifier edits before launching: their contents and executable modes contribute to freshness. An old successful run is not evidence for a changed checkout; relaunch and repeat the user path.
 
-These are short-lived Python CLIs, not a service. There is no server, login, declared TCP port, fixed readiness sleep, or process to attach to. Each drive waits for exit with a bounded deadline (default 180 seconds). A real prompt or process exit is the synchronization point. To change the deadline, put the global option first, for example `python3 "$V" --timeout 300 launch`.
+Helper drives are short-lived Python CLIs, not a service. They have no server, login, declared TCP port, fixed readiness sleep, or process to attach to. Each drive waits for exit with a bounded deadline (default 180 seconds). A real prompt or process exit is the synchronization point. To change the deadline, put the global option first, for example `python3 "$V" --timeout 300 launch`.
+
+For `agentic-omp-isolated`, the helper drives help only. Follow the [isolation map](features/omp-isolation.md) for host rejection, temporary loopback services and native acceptance. Obtain separate operator approval before login or quota use.
 
 Doctor prints the authoritative paths:
 
@@ -53,11 +55,13 @@ python3 "$V" drive configure --agent omp --server codebase-memory-mcp --dry-run
 python3 "$V" drive configure-acp --entry console --client pycharm --client t3code --mode export --dry-run
 python3 "$V" drive drift --pack mattpocock --pack pstack --format json
 python3 "$V" drive help install-skills --entry console
+python3 "$V" drive help omp-isolated --entry module
+python3 "$V" drive help omp-isolated --entry console
 ```
 
 Copier `script` uses isolated Python (`-I -S`); `module` exercises `python -m agentic_env.copy_skills`. Other commands use `uv run --frozen` with either their module or the checkout environment's installed `agentic-*` console entry. `drive install-skills` really runs the installer's custom-directory route for a locally packaged pack: Python copies from the checkout, with no skills CLI, npm or Git. It is not the Python-only copier.
 
-The helper deliberately exposes a bounded safe subset. It has no generic shell/eval, managed provisioning, update, arbitrary target directory, or live picker passthrough. Maps identify the remaining public paths and their isolated acceptance prerequisites. Do not imply they were proved through this subset. The existing prompt-driven Unix PTY harness is reused by `drive tests --suite pickers`; its mocked installer boundary proves picker behavior, **not native installation**. Tests supplement, never replace, live user-path evidence.
+The helper deliberately exposes a bounded safe subset. It has no generic shell/eval, managed provisioning, update, native isolation beyond help, arbitrary target directory, or live picker passthrough. Maps identify the remaining public paths and their isolated acceptance prerequisites. Do not imply they were proved through this subset. The existing prompt-driven Unix PTY harness is reused by `drive tests --suite pickers`; its mocked installer boundary proves picker behavior, **not native installation**. Tests supplement, never replace, live user-path evidence.
 
 **One copier feature, end to end.** Start with this checkout's fresh owned workspace. If it already contains data, inspect it, then use the cleanup procedure first. Run the following commands individually: the second copy is an intentional exit-1 collision, so do not chain the sequence with `&&` or stop at that expected failure.
 
@@ -95,7 +99,7 @@ A proof contains:
 3. A second read-only view of the resulting files, complete package hashes and relevant links/backups; compare before/after for cancellation, errors and dry runs as well as success.
 4. Exact evidence paths and the outcome after cleanup. Retain the outer terminal/tool transcript (including source-hash output) alongside the proof report; helper logs alone do not record outer doctor commands.
 
-`valid_evidence` means the source stayed current and the process did not time out/cancel; it does not mean application success or complete feature coverage. Exit 1 can prove an expected rejection. A timeout/interrupt is an incomplete run, not a successful app cancellation proof. Launch is setup evidence; `drive copy --dry-run` and `drive install-skills --dry-run` only print wrapper plans (`executed: false`, `evidence: false`). Configurator/bootstrap dry runs are actual **application** paths, but prove only their advertised skips after before/after observation. Filesystem hashes do not establish absence of network/browser activity: record those observations separately where the path can use them. No screenshot/browser/TCP proof applies to these terminal-only commands.
+`valid_evidence` means the source stayed current and the process did not time out/cancel; it does not mean application success or complete feature coverage. Exit 1 can prove an expected rejection. A timeout/interrupt is an incomplete run, not a successful app cancellation proof. Launch is setup evidence; `drive copy --dry-run` and `drive install-skills --dry-run` only print wrapper plans (`executed: false`, `evidence: false`). Configurator/bootstrap dry runs are actual **application** paths, but prove only their advertised skips after before/after observation. Filesystem hashes do not establish absence of network/browser activity: record those observations separately where the path can use them. No screenshot/browser/TCP proof applies to helper drives.
 
 Missing seed state or unavailable native tools is a **blocked path**, with attempted command and exact prerequisite, not a pass or a silent skip. Use N/A only with a feature-specific reason (for example, a noninteractive copier has no confirmation prompt). Full provisioning/updating requires explicit authority and the existing `clean-acceptance.sh` runner in an isolated container or a fresh non-real HOME; see [bootstrap/update](features/bootstrap-update.md). Offline sandbox plans, mocked boundaries and preinstalled host tools do not prove clean-host acceptance. Stand-in/container evidence must name OS/architecture and setup steps absent from the real target; those target steps remain unverified.
 
@@ -120,7 +124,7 @@ From the checkout root, with the repository's pytest environment already availab
 PYTHONDONTWRITEBYTECODE=1 uv run --frozen --no-sync pytest -q -p no:cacheprovider .agents/skills/verify-agentic-env/test_smoke.py
 ```
 
-The test stages the real sources in a unique temporary checkout. It runs real `launch`, `doctor`, and script-copy commands, compares the installed package bytes with the source, and runs cleanup even after a failure. It checks that cleanup removes its workspace and preserves copy evidence. The disposable launch uses its own uv cache, so it may fetch the frozen dependencies. Require the runner to report one passed test. `drive tests --suite verifier` is the separate safety regression suite, not this smoke test.
+The test stages the real sources in a unique temporary checkout. It runs real `launch`, `doctor`, `omp-isolated` help through both entry points, and script-copy commands. It requires the helper to refuse any other isolation drive, compares the installed package bytes with the source, and runs cleanup even after a failure. It checks that cleanup removes its workspace and preserves copy evidence. The disposable launch uses its own uv cache, so it may fetch the frozen dependencies. Require the runner to report one passed test. `drive tests --suite verifier` is the separate safety regression suite, not this smoke test.
 
 ## Helpers
 

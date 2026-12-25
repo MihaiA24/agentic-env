@@ -8,7 +8,7 @@ Read [the skill](../SKILL.md) for launch, isolation, evidence and cleanup; this 
 - Run `python3 "$V" launch`, then `python3 "$V" doctor`; require current source/build identity. Use only its reported owned workspace, never host skill/config directories.
 - The workspace starts with an empty sandbox HOME and no copied packages. For another fresh journey, preserve evidence, run cleanup, then launch again. Launch alone does not reset files.
 - Copier, safe bootstrap, source-only drift and configurator journeys require no provider credentials. ACP configuration needs the real OMP executable on host PATH; managed skills installation needs npm/Git/network, and custom-directory installation of remote packs needs network. Full provisioning/update uses the authorized clean-acceptance runner, not the offline sandbox.
-- Helper journeys need no service, TCP port, seed database or browser. Synchronize on process exit or the named terminal prompt, not sleeps. [Native OMP isolation](omp-isolation.md) runs separately: it requires Linux enforcement and starts temporary loopback services for authenticated sessions.
+- Helper journeys need no service, TCP port, seed database or browser. Synchronize on process exit or the named terminal prompt, not sleeps. For [native OMP isolation](omp-isolation.md), the helper drives only help. The map separates unsupported-host checks from native Linux acceptance.
 
 ## Driving conventions
 
@@ -32,6 +32,6 @@ The isolation profile is not a skill profile. Copier default/`drive copy --all` 
 - [Skills installation and pickers](skills-install.md): native custom-directory and managed targets, selectors, confirmation/cancel/empty choices, MCP tools and real installation boundary.
 - [MCP configuration](mcp-config.md): OMP/Hermes, server/descriptor options, dry runs, repeat convergence, notify-only drift and preserved configuration.
 - [ACP configuration](acp.md): PyCharm/T3 Code native settings and JSON exports, real OMP resolution, previews, repeat preservation and preflight rejection.
-- [Native OMP isolation](omp-isolation.md): separate Linux launcher, kernel enforcement, toolchain, host-only login, gateway, interactive and upgrade checks.
+- [Native OMP isolation](omp-isolation.md): helper-driven help; separate Linux launcher, kernel enforcement, toolchain, host-only login, gateway, interactive, interruption, upgrade and rejection checks.
 - [Bootstrap and update](bootstrap-update.md): plans/reports/skips, interactive agent installation and authorized clean acceptance/update.
 - [Diagnosis and drift](diagnosis-drift.md): read-only stack diagnosis, source/installed/upstream comparisons, scopes, errors and separately authorized baseline review.

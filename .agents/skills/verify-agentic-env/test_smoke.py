@@ -44,6 +44,12 @@ def test_verifier_copies_skill_and_keeps_evidence(tmp_path: Path) -> None:
         workspace = Path(ready["data_directory"])
         assert workspace.is_relative_to(checkout.resolve() / ".verifier")
 
+        for entry in ("module", "console"):
+            assert "--instance INSTANCE" in control("drive", "help", "omp-isolated", "--entry", entry)
+        # Help is the only isolation route: the helper must not initialize, sign in to or launch an instance.
+        assert "omp-isolated" not in control("drive", "--help")
+        control("drive", "omp-isolated", exit_code=2)
+
         name = "writing-for-agents"
         stdout = control("drive", "copy", "--entry", "script", "--skill", name)
         assert "Copied 1 vendored skills" in stdout

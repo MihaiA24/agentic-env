@@ -25,7 +25,9 @@ isolated check
 
 Without `--instance`, the default is `~/.local/share/agentic-env/isolated-omp`. Without `--omp`, the launcher trusts the first `omp` on PATH. **This executable also runs outside nono for authentication.** Use a trusted installation, not an executable supplied by a project. From an uninstalled checkout, use `uv run --frozen agentic-omp-isolated` or `uv run --frozen python -m agentic_env.isolated_omp`.
 
-`init` refuses collisions. It copies OMP, verifies the pinned nono archive, writes a policy and requires an enforced `omp --version` before publishing `manifest.json`. Review the printed `policy.json` path and the manifest. `check` needs live HTTPS to the npm registry but no provider account. A missing executable, timeout or absent denial canary fails the check. Never switch to ordinary OMP as an automatic fallback.
+`init` refuses collisions and instances under `/tmp`. It verifies the pinned nono archive and runs the copied OMP with `--version` under the new policy. Before publishing `manifest.json`, it starts the broker and gateway with a disposable home and reads the native catalog. No login or inference is needed. Review the printed `policy.json` path and the manifest.
+
+`check` needs live HTTPS to the npm registry but no provider account. A missing executable, timeout or absent denial canary fails the check. Never switch to ordinary OMP as an automatic fallback.
 
 ## Sign in and run
 
@@ -46,13 +48,13 @@ isolated run -- --model openai-codex/MODEL_ID
 
 `check --gateway` also requires a nonempty Codex-only catalog. It does not send a completion. Except for standalone `--help` and `--version`, `run` starts a loopback broker and gateway for that session. The gateway gets broker access. The sandbox does not. Nono substitutes a short-lived, Codex-only gateway bearer on two routes: `GET /v1/pi/models` and `POST /v1/pi/stream`. OMP uses its native `pi-native` transport. The launcher manages `runtime/agent/models.yml` inside the sandbox and refuses conflicting model files. It does not put credentials in the policy or model file.
 
-**Tools can spend quota and send project data.** They can use the session proxy until the session ends. The launcher stops the gateway before the broker on normal exit, interruption or SSH hangup. Allow the broker up to 130 seconds to finish saving an in-flight refresh. A forced kill or machine failure can interrupt cleanup. Check for remaining services belonging to this instance before recovery. Never kill unrelated OMP processes.
+**Tools can spend quota and send project data.** They can use the session proxy until the session ends. On interruption or SSH hangup the launcher gives nono up to 15 seconds to stop. It stops the gateway before the broker and waits up to 130 seconds for the broker to save an in-flight refresh. Further interrupts do not cancel cleanup. A forced kill or machine failure can interrupt cleanup. Check for remaining services belonging to this instance before recovery. Never kill unrelated OMP processes.
 
 ## Update or recover
 
 1. Finish active sessions. Operations on one instance serialize. Update the trusted host OMP or reinstall an updated launcher separately. Neither replaces an existing snapshot.
-2. Run `isolated update --omp "$HOME/.local/bin/omp"`. This stages the pinned nono, the selected OMP and the current policy. It rejects downgrades, prereleases and failed enforcement. A failed stage leaves the previous manifest active. Publication switches the manifest atomically and retires the old executable files. The project, vault and runtime stay in place.
-3. Review the new grants. Run `isolated check --gateway` and repeat the tool and interactive checks. Normal updates do not need a new login. A revoked or expired login may still require `isolated login`.
+2. Run `isolated update --omp "$HOME/.local/bin/omp"`. This repeats the version and disposable gateway checks from `init`. It rejects downgrades, prereleases, failed enforcement and incompatible gateway startup or catalog responses. An interruption before publication discards the candidate. Publication switches the manifest atomically and retires the old executable files. The project, vault and runtime stay in place.
+3. Review the new grants. Run `isolated check --gateway` and repeat the tool and interactive checks. Neither staging nor `check --gateway` proves that streaming works. Verify it with an authorized development task. Normal updates do not need a new login. A revoked or expired login may still require `isolated login`.
 
 A changed stack floor, nono pin or toolchain can require `update`. Missing, redirected or changed trusted files require investigation, not new hashes. A legacy direct-login instance cannot be upgraded in place: revoke its dedicated login, initialize a new path and sign in again. Never import the old runtime. Choose a new instance for a different project or suspected compromise. Preserve reviewed project work and non-secret evidence before retiring old state.
 
@@ -68,7 +70,7 @@ If you suspect credential exposure, revoke the affected sessions and rotate expo
 | Read/write devices | `/dev/null`, `/dev/tty`, `/dev/ptmx`. |
 | HTTPS destinations | `github.com`, `codeload.github.com`, `objects.githubusercontent.com`, `registry.npmjs.org`, `pypi.org`, `files.pythonhosted.org`. Direct provider domains are not on this list. |
 | Authenticated route | Session-only nono reverse proxy to a loopback gateway. No direct broker, host listener, OAuth database or raw gateway credential grant. |
-| Inherited environment | Fixed `/usr/bin:/bin` PATH, TERM, LANG, USER and LOGNAME. Nono supplies proxy variables. The supervisor uses `INSTANCE/broker`, separate from the OMP vault. |
+| Inherited environment | Fixed `/usr/bin:/bin` PATH, TERM, LANG, USER and LOGNAME. Nono supplies proxy variables. Sessions and checks use the instance's Git configuration, not the host's. The supervisor uses `INSTANCE/broker`, separate from the OMP vault. |
 | Kernel and command controls | Network, mount, IPC and UTS namespaces; authenticated session sockets; pathname mediation without socket grants; same-sandbox signals. No runtime elevation or browser-opening grants. |
 
 Nono mediates installed admin commands including `sudo`, `su`, `doas`, `pkexec`, `mount`, `umount`, `nsenter`, `unshare`, `systemctl`, `machinectl`, `reboot`, `shutdown` and `poweroff`. The policy includes executable directories for OMP, GCC helpers and Git helpers. Denying a command does not ban equivalent operations by other tools. The actual boundary is the process's OS authority.
@@ -82,7 +84,7 @@ This is not a VM, separate UID, metadata-hiding filesystem, quota control or def
 Use disposable state on Chuwi, not a personal checkout. Record OS, architecture, Landlock ABI, versions, digests, exit codes and sanitized observations. Do not retain tokens, device codes, databases or an environment dump.
 
 1. Run setup with a fresh project. Repeat `init` against the same path: expect a nonzero exit and unchanged manifest. Compare `isolated run -- --version` with the selected OMP. Check that ordinary OMP remains independently callable.
-2. Require `check` to pass project I/O, outside/vault read and write denial, symlink escape, policy and executable protection, environment filtering, a host socket inside the project, direct TCP/UDP denial, allowed and rejected HTTPS, proxy bypass and absolute-path `mount` denial. Only the gateway check may be skipped. The offline toolchain must compile and run C, observe a failing Python test, edit, verify the Git diff, rebuild and pass the test.
+2. Require `check` to pass project I/O, outside/vault read and write denial, symlink escape, policy and executable protection, environment filtering, a host socket inside the project, host loopback denial, direct TCP/UDP denial, allowed and rejected HTTPS, proxy bypass and absolute-path `mount` denial. Only the gateway check may be skipped. The offline toolchain must compile and run C, observe a failing Python test, edit, verify the Git diff, rebuild and pass the test.
 3. With permission, sign in and repeat `check --gateway`. Require HTTP 401 for a wrong session token, HTTP 403 for the excluded `/v1/models` route and a nonempty Codex-only catalog from `/v1/pi/models`. Verify the login stays under `vault`, not under `runtime`. Check that the services stop after exit.
 4. Exercise a real edit with an approved model and budget in the **empty disposable project**. The following example makes the expected change independently testable:
 

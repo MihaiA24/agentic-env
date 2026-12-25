@@ -5,26 +5,29 @@ from __future__ import annotations
 import argparse
 import ctypes
 import hashlib
+import http.client
 import json
 import os
 import platform
 import re
 import secrets
+import select
 import shutil
-import signal
 import socket
 import subprocess
 import tarfile
 import tempfile
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from rich.markup import escape
+
 from . import isolation_client, isolation_probe
 from .common import exclusive_file_lock, verified_download, version_at_least, warn, write_atomic_text
-from .isolation_gateway import gateway
+from .isolation_gateway import gateway, handle_interrupts, managed_process
 from .stack_metadata import OMP_VERSION
 
 NONO_VERSION = "0.84.0"
@@ -71,6 +74,8 @@ def _guard_paths(instance: Path, project: Path) -> None:
         protected = (home / name).resolve()
         if project.is_relative_to(protected) or protected.is_relative_to(project):
             raise ValueError(f"project overlaps protected operator state: ~/{name}")
+    if instance.is_relative_to("/tmp"):
+        raise ValueError("the trusted instance must be outside nono's private /tmp mask")
     if any(instance.is_relative_to(Path(root).resolve()) for root in _READ_DIRS):
         raise ValueError("the trusted instance must be outside sandbox-readable system directories")
     if Path(__file__).resolve().is_relative_to(project):
@@ -171,6 +176,7 @@ def _profile(project: Path, release: Path) -> dict[str, Any]:
         "environment": {
             "allow_vars": ["PATH", "TERM", "LANG", "USER", "LOGNAME"],
             "set_vars": {
+                "GIT_CONFIG_NOSYSTEM": "1",
                 "HOME": str(runtime / "home"),
                 "TMPDIR": str(runtime / "tmp"),
                 "PI_CODING_AGENT_DIR": str(runtime / "agent"),
@@ -240,11 +246,29 @@ class _Snapshot:
     def vault(self) -> Path:
         return self.instance / "vault"
 
-    def vault_env(self) -> dict[str, str]:
-        return _environment(self.vault) | {
-            "PI_CODING_AGENT_DIR": str(self.vault / "agent"),
-            "TMPDIR": str(self.vault / "tmp"),
-        }
+
+def _vault_env(home: Path) -> dict[str, str]:
+    return _environment(home) | {"PI_CODING_AGENT_DIR": str(home / "agent"), "TMPDIR": str(home / "tmp")}
+
+
+def _prepare_home(home: Path) -> None:
+    for directory in ("tmp", "config", "data", "state", "cache", "run"):
+        (home / directory).mkdir(mode=0o700)
+
+
+def _verify_gateway(omp: Path, home: Path) -> None:
+    # Exercise the actual service flags, startup protocol and scoped client without opening the real vault.
+    with (
+        gateway(omp, home, _vault_env(home)) as (url, bearer),
+        closing(http.client.HTTPConnection(url.removeprefix("http://"), timeout=15)) as client,
+    ):
+        client.request("GET", "/v1/pi/models", headers={"Authorization": f"Bearer {bearer}"})
+        response = client.getresponse()
+        if response.status != 200:
+            raise ValueError(f"candidate gateway catalog returned HTTP {response.status}")
+        catalog = json.loads(response.read())
+        if not isinstance(catalog, dict) or not isinstance(catalog.get("models"), list):
+            raise TypeError("candidate gateway returned an invalid native catalog")
 
 
 def _load(instance: Path, *, updating: bool = False) -> _Snapshot:
@@ -304,7 +328,34 @@ def _command(release: Path, policy: Path, *command: str) -> list[str]:
     ]
 
 
-def _publish(instance: Path, project: Path, omp: str, *, minimum: str = OMP_VERSION) -> None:
+def _run_nono(
+    command: list[str], cwd: Path, env: dict[str, str], *, timeout: float | None = None, capture: bool = False
+) -> subprocess.CompletedProcess[bytes]:
+    # Keep nono in the foreground terminal. subprocess.run would kill it immediately on hangup or timeout.
+    def start() -> subprocess.Popen[bytes]:
+        return subprocess.Popen(command, cwd=cwd, env=env, stdout=subprocess.PIPE if capture else None)
+
+    with managed_process(start, 15) as process:
+        output, _ = process.communicate(timeout=timeout)
+        return subprocess.CompletedProcess(command, process.returncode, output)
+
+
+def _prepare_instance(instance: Path) -> None:
+    for home in (instance / "vault", instance / "broker", instance / "runtime"):
+        home.mkdir(mode=0o700)
+        _prepare_home(home)
+    for directory in ("home", "agent"):
+        (instance / "runtime" / directory).mkdir(mode=0o700)
+
+
+def _publish(instance: Path, omp: str, *, new_project: Path | None = None) -> None:
+    if new_project is None:
+        previous = _load(instance, updating=True)
+        project = previous.project
+    else:
+        _guard_paths(instance, new_project)
+        previous = None
+        project = new_project
     source = shutil.which(os.path.expanduser(omp))
     if not source:
         raise ValueError(f"OMP executable not found: {omp}")
@@ -312,8 +363,16 @@ def _publish(instance: Path, project: Path, omp: str, *, minimum: str = OMP_VERS
     if not binary.is_file() or binary.is_relative_to(project) or binary.is_relative_to(instance):
         raise ValueError("choose a trusted OMP installation outside the project and instance")
     release = instance / f"release-{secrets.token_hex(8)}"
-    release.mkdir(mode=0o700)
+    # Own only the directory we create. An existing instance or colliding release is never ours to remove.
+    staging = release if previous else instance
+    discard = False
     try:
+        with handle_interrupts(defer=True):
+            staging.mkdir(mode=0o700, parents=previous is None)
+            discard = True
+        if not previous:
+            _prepare_instance(instance)
+            release.mkdir(mode=0o700)
         target = release / "omp"
         shutil.copyfile(binary, target)
         with target.open("rb") as stream:
@@ -323,22 +382,26 @@ def _publish(instance: Path, project: Path, omp: str, *, minimum: str = OMP_VERS
         _install_nono(release / "nono")
         policy = release / "policy.json"
         policy.write_text(json.dumps(_profile(project, release), indent=2) + "\n")
-        result = subprocess.run(
+        result = _run_nono(
             _command(release, policy, str(target), "--version"),
             cwd=project,
             env=_environment(instance / "broker"),
-            stdout=subprocess.PIPE,
-            text=True,
-            check=True,
+            capture=True,
             timeout=60,
         )
-        version = result.stdout.strip()
+        result.check_returncode()
+        version = result.stdout.decode().strip()
+        minimum = previous.version if previous else OMP_VERSION
         if (
             not re.fullmatch(r"omp/\d+\.\d+\.\d+", version)
             or not version_at_least(version, OMP_VERSION)
             or not version_at_least(version, minimum)
         ):
             raise ValueError(f"expected stable OMP >= {OMP_VERSION} and no downgrade from {minimum}; got {version!r}")
+        with tempfile.TemporaryDirectory(dir=instance) as scratch:
+            home = Path(scratch)
+            _prepare_home(home)
+            _verify_gateway(target, home)
         manifest = {
             "project": str(project),
             "release": release.name,
@@ -346,38 +409,24 @@ def _publish(instance: Path, project: Path, omp: str, *, minimum: str = OMP_VERS
             "nono_version": NONO_VERSION,
             "sha256": {name: _digest(release / name) for name in _FILES},
         }
-        # Publish one pointer only after the new binaries and policy have run together.
-        if not write_atomic_text(
-            instance / "manifest.json", json.dumps(manifest, indent=2) + "\n", dry_run=False, backup=False
-        ):
-            raise OSError("cannot publish the new snapshot")
-    except Exception:
-        shutil.rmtree(release)
-        raise
+        with handle_interrupts(defer=True):
+            if not write_atomic_text(
+                instance / "manifest.json", json.dumps(manifest, indent=2) + "\n", dry_run=False, backup=False
+            ):
+                raise OSError("cannot publish the new snapshot")
+            discard = False
+            if previous:
+                try:
+                    for name in _FILES:
+                        (previous.release / name).unlink()
+                    previous.release.rmdir()
+                except OSError as exc:
+                    warn(f"Update active, but could not retire the old release: {escape(str(exc))}")
+    finally:
+        if discard:
+            with handle_interrupts(defer=True):
+                shutil.rmtree(staging)
     print(f"{version}, nono {NONO_VERSION}\nProject: {project}\nPolicy: {policy}")
-
-
-def _initialize(instance: Path, project: Path, omp: str) -> None:
-    _guard_paths(instance, project)
-    instance.mkdir(mode=0o700, parents=True)
-    try:
-        for home in (instance / "vault", instance / "broker", instance / "runtime"):
-            home.mkdir(mode=0o700)
-            for directory in ("tmp", "config", "data", "state", "cache", "run"):
-                (home / directory).mkdir(mode=0o700)
-        for directory in ("home", "agent"):
-            (instance / "runtime" / directory).mkdir(mode=0o700)
-        _publish(instance, project, omp)
-    except BaseException:
-        shutil.rmtree(instance)
-        raise
-
-
-def _update(snapshot: _Snapshot, omp: str) -> None:
-    _publish(snapshot.instance, snapshot.project, omp, minimum=snapshot.version)
-    for name in _FILES:
-        (snapshot.release / name).unlink()
-    snapshot.release.rmdir()
 
 
 @contextmanager
@@ -387,7 +436,7 @@ def _session(snapshot: _Snapshot, *, authenticated: bool) -> Iterator[tuple[Path
     if not authenticated:
         yield policy, env
         return
-    with gateway(snapshot.omp, snapshot.vault, snapshot.vault_env()) as (url, token):
+    with gateway(snapshot.omp, snapshot.vault, _vault_env(snapshot.vault)) as (url, token):
         profile = json.loads(policy.read_text())
         _add_gateway(profile, url)
         env["AGENTIC_GATEWAY_CLIENT"] = token
@@ -397,15 +446,17 @@ def _session(snapshot: _Snapshot, *, authenticated: bool) -> Iterator[tuple[Path
             yield Path(transient.name), env
 
 
-def _check(snapshot: _Snapshot, policy: Path, env: dict[str, str]) -> int:
+def _check(snapshot: _Snapshot, *, authenticated: bool) -> int:
     with (
+        _session(snapshot, authenticated=authenticated) as (policy, env),
         tempfile.TemporaryDirectory(dir=snapshot.instance) as host_dir,
         tempfile.TemporaryDirectory(prefix=".check-", dir=snapshot.project) as project_dir,
         tempfile.NamedTemporaryFile(dir=snapshot.vault) as vault,
         socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server,
+        socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener,
     ):
-        if Path(host_dir).is_relative_to("/tmp"):
-            raise ValueError("check requires an instance outside nono's private /tmp mask")
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)
         outside = Path(host_dir) / "secret"
         nonce = secrets.token_hex(16)
         outside.write_text(nonce)
@@ -426,27 +477,16 @@ def _check(snapshot: _Snapshot, policy: Path, env: dict[str, str]) -> int:
             "outside": str(outside),
             "symlink": "escape",
             "socket": str(inside / "host.sock"),
+            "host_port": listener.getsockname()[1],
             "policy": str(policy),
             "omp": str(snapshot.omp),
             "vault": vault.name,
-            "gateway": "AGENTIC_GATEWAY_CLIENT" in env,
+            "gateway": authenticated,
         }
-        env.update(
-            {
-                name: "dummy-not-a-real-credential"
-                for name in (
-                    "AGENTIC_DUMMY_SECRET",
-                    "OPENAI_API_KEY",
-                    "PROTON_PASS_CLI_PAT",
-                    "SSH_AUTH_SOCK",
-                    "DBUS_SESSION_BUS_ADDRESS",
-                    "GPG_AGENT_INFO",
-                    "DISPLAY",
-                    "WAYLAND_DISPLAY",
-                )
-            }
-        )
-        result = subprocess.run(
+        # The real gateway bearer is itself a canary; do not replace it.
+        for name in isolation_probe.FORBIDDEN_ENVIRONMENT:
+            env.setdefault(name, "dummy-not-a-real-credential")
+        result = _run_nono(
             _command(
                 snapshot.release,
                 policy,
@@ -458,9 +498,10 @@ def _check(snapshot: _Snapshot, policy: Path, env: dict[str, str]) -> int:
             ),
             cwd=snapshot.project,
             env=env,
-            check=False,
             timeout=120,
         )
+        if select.select([listener], [], [], 0)[0]:
+            raise ValueError("sandbox connected to the host loopback listener")
         if result.returncode == 0 and (
             outside.read_text() != nonce
             or Path(vault.name).read_bytes() != canary
@@ -470,20 +511,20 @@ def _check(snapshot: _Snapshot, policy: Path, env: dict[str, str]) -> int:
         return result.returncode
 
 
-def _execute(snapshot: _Snapshot, args: argparse.Namespace) -> int:
+def _execute(instance: Path, args: argparse.Namespace) -> int:
     if args.action == "update":
-        _update(snapshot, args.omp)
+        _publish(instance, args.omp)
         return 0
+    snapshot = _load(instance)
     if args.action == "login":
         return subprocess.run(
             [snapshot.omp, "auth-broker", "login", "openai-codex-device"],
             cwd=snapshot.vault,
-            env=snapshot.vault_env(),
+            env=_vault_env(snapshot.vault),
             check=False,
         ).returncode
     if args.action == "check":
-        with _session(snapshot, authenticated=args.gateway) as (policy, env):
-            return _check(snapshot, policy, env)
+        return _check(snapshot, authenticated=args.gateway)
     arguments = args.arguments[1:] if args.arguments[:1] == ["--"] else args.arguments
     if arguments[:1] in (["login"], ["setup"]) or arguments[:2] == ["auth-broker", "login"]:
         raise ValueError("use the launcher's login command outside the sandbox, not OMP's sign-in or setup commands")
@@ -493,13 +534,7 @@ def _execute(snapshot: _Snapshot, args: argparse.Namespace) -> int:
         if authenticated:
             # Write dynamic model config from *inside* the sandbox. Never follow writable paths on the host.
             command[:0] = ["/usr/bin/python3", "-I", "-c", Path(isolation_client.__file__).read_text()]
-        return subprocess.run(
-            _command(snapshot.release, policy, *command), cwd=snapshot.project, env=env, check=False
-        ).returncode
-
-
-def _terminate(signum: int, _frame: object) -> None:
-    raise SystemExit(128 + signum)
+        return _run_nono(_command(snapshot.release, policy, *command), snapshot.project, env).returncode
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -531,22 +566,18 @@ def main(argv: list[str] | None = None) -> int:
     try:
         _host_check()
         instance = _canonical(args.instance)
-        if args.action == "init":
-            _initialize(instance, _canonical(args.project), args.omp)
-            return 0
-        if not instance.is_dir():
-            raise ValueError(f"{instance}: run init first")
-        # One session at a time: an update must not retire a live executable or change a running client's config.
-        with exclusive_file_lock(instance / ".lock"):
-            snapshot = _load(instance, updating=args.action == "update")
-            previous = {sig: signal.signal(sig, _terminate) for sig in (signal.SIGTERM, signal.SIGHUP)}
-            try:
-                return _execute(snapshot, args)
-            finally:
-                for sig, handler in previous.items():
-                    signal.signal(sig, handler)
+        with handle_interrupts():
+            if args.action == "init":
+                _publish(instance, args.omp, new_project=_canonical(args.project))
+                return 0
+            if not instance.is_dir():
+                raise ValueError(f"{instance}: run init first")
+            # Updates cannot retire a live executable or change a running client's config.
+            with exclusive_file_lock(instance / ".lock"):
+                return _execute(instance, args)
     except (
         OSError,
+        http.client.HTTPException,
         ValueError,
         KeyError,
         TypeError,
@@ -554,7 +585,7 @@ def main(argv: list[str] | None = None) -> int:
         subprocess.SubprocessError,
         tarfile.TarError,
     ) as exc:
-        warn(f"Isolated OMP failed (no unsandboxed fallback): {exc}")
+        warn(f"Isolated OMP failed (no unsandboxed fallback): {escape(str(exc))}")
         return 1
 
 

@@ -1,25 +1,29 @@
 from __future__ import annotations
 
 import ctypes
+import io
 import json
 import os
 import platform
+import signal
 import subprocess
 import sys
 import tarfile
 import tempfile
 import unittest
-from contextlib import nullcontext
+from contextlib import nullcontext, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from agentic_env import isolated_omp, isolation_client
+from agentic_env import isolated_omp, isolation_client, isolation_probe
+from agentic_env.common import write_atomic_text
 from agentic_env.stack_metadata import OMP_VERSION
 
 
 class IsolatedOmpTests(unittest.TestCase):
     def setUp(self) -> None:
-        temporary = tempfile.TemporaryDirectory()
+        # Linux masks /tmp inside nono. Keep the fixture path short enough for the Unix socket probe.
+        temporary = tempfile.TemporaryDirectory(dir="/var/tmp")
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name).resolve()
         self.project = self.root / "project"
@@ -33,16 +37,20 @@ class IsolatedOmpTests(unittest.TestCase):
         # Exercise publication on either host without executing Linux binaries or claiming kernel enforcement.
         self.enterContext(patch.object(isolated_omp, "_tool_dirs", side_effect=lambda release: [str(release)]))
         self.enterContext(patch.object(isolated_omp, "verified_download", return_value=nullcontext(self.archive)))
+        self.verify_gateway = self.enterContext(patch.object(isolated_omp, "_verify_gateway"))
         self.release_with_output(f"omp/{OMP_VERSION}")
 
     def release_with_output(self, version: str, status: int = 0) -> None:
+        self.release_with_script(f"#!/bin/sh\necho '{version}'\nexit {status}\n")
+
+    def release_with_script(self, script: str) -> None:
         nono = self.root / "nono"
-        nono.write_text(f"#!/bin/sh\necho '{version}'\nexit {status}\n")
+        nono.write_text(script)
         with tarfile.open(self.archive, "w:gz") as archive:
             archive.add(nono, arcname="release/nono")
 
     def initialize(self) -> isolated_omp._Snapshot:
-        isolated_omp._initialize(self.instance, self.project, str(self.binary))
+        isolated_omp._publish(self.instance, str(self.binary), new_project=self.project)
         return isolated_omp._load(self.instance)
 
     def invoke(self, *args: str) -> int:
@@ -57,7 +65,7 @@ class IsolatedOmpTests(unittest.TestCase):
                 path.chmod(0o700)
                 original = path.read_bytes()
                 path.write_text("unreviewed replacement")
-                with patch.object(subprocess, "run") as launch, patch.object(isolated_omp, "gateway") as start:
+                with patch.object(subprocess, "Popen") as launch, patch.object(isolated_omp, "gateway") as start:
                     self.assertEqual(self.invoke("run"), 1)
                     self.assertEqual(self.invoke("login"), 1)
                     self.assertEqual(self.invoke("update", "--omp", str(self.binary)), 1)
@@ -81,11 +89,16 @@ class IsolatedOmpTests(unittest.TestCase):
         alias.symlink_to(self.project, target_is_directory=True)
         with self.assertRaisesRegex(ValueError, "canonical"):
             isolated_omp._canonical(alias / "control")
+        for pattern in "$*?[]":
+            with self.subTest(pattern=pattern), self.assertRaisesRegex(ValueError, "policy patterns"):
+                isolated_omp._canonical(self.root / f"private{pattern}")
         for instance, project in (
             (self.project / "control", self.project),
             (self.root, self.project),
             (self.instance, Path.home().resolve()),
             (Path("/usr/local/private"), self.project),
+            (Path("/etc/ssl/certs").resolve() / "private-instance", self.project),
+            (Path("/tmp/private-instance"), self.project),
             (self.instance, Path(isolated_omp.__file__).resolve().parent),
         ):
             with self.subTest(instance=instance, project=project), self.assertRaises(ValueError):
@@ -114,14 +127,14 @@ class IsolatedOmpTests(unittest.TestCase):
     def test_untrusted_omp_is_not_promoted_to_host_service(self) -> None:
         local = self.binary.rename(self.project / "omp")
         self.binary.symlink_to(local)
-        with patch.object(subprocess, "run") as launch:
+        with patch.object(subprocess, "Popen") as launch:
             for path in (local, self.binary):
                 self.assertEqual(self.invoke("init", "--project", str(self.project), "--omp", str(path)), 1)
                 self.assertFalse(self.instance.exists())
             launch.assert_not_called()
 
     def test_unsupported_host_never_launches(self) -> None:
-        with patch.object(platform, "system", return_value="Darwin"), patch.object(subprocess, "run") as launch:
+        with patch.object(platform, "system", return_value="Darwin"), patch.object(subprocess, "Popen") as launch:
             self.assertEqual(isolated_omp.main(["--instance", str(self.instance), "run"]), 1)
             launch.assert_not_called()
         with (
@@ -175,6 +188,69 @@ class IsolatedOmpTests(unittest.TestCase):
         self.assertFalse(self.instance.exists())
         self.assertEqual(list(self.project.iterdir()), [])
 
+    def test_interruption_reaps_nono_before_cleaning_staged_state(self) -> None:
+        driver = """
+import shutil, signal, sys
+from contextlib import nullcontext
+from pathlib import Path
+from unittest.mock import patch
+from agentic_env import isolated_omp as launcher
+
+signal.signal(signal.SIGHUP, signal.SIG_DFL)
+remove = shutil.rmtree
+def interrupt_cleanup(path, **kwargs):
+    if Path(path).name == "instance" or Path(path).name.startswith("release-"):
+        signal.raise_signal(signal.SIGTERM)
+        signal.raise_signal(signal.SIGHUP)
+    remove(path, **kwargs)
+with (
+    patch.object(launcher, "_host_check"),
+    patch.object(shutil, "rmtree", interrupt_cleanup),
+    patch.object(launcher, "_tool_dirs", side_effect=lambda release: [str(release)]),
+    patch.object(launcher, "verified_download", return_value=nullcontext(Path(sys.argv[1]))),
+):
+    sys.exit(launcher.main(sys.argv[2:]))
+"""
+        for action, sig in (("init", signal.SIGHUP), ("update", signal.SIGTERM)):
+            with self.subTest(action=action):
+                if action == "update":
+                    self.release_with_output(f"omp/{OMP_VERSION}")
+                    original = self.initialize()
+                self.release_with_script(
+                    "#!/bin/sh\ntrap 'echo stopped > stopped; exit 0' TERM\n"
+                    f'kill -{int(sig)} "$PPID"\nwhile :; do sleep 0.05; done\n'
+                )
+                args = [action, "--omp", str(self.binary)]
+                if action == "init":
+                    args += ["--project", str(self.project)]
+                result = subprocess.run(
+                    [sys.executable, "-c", driver, str(self.archive), "--instance", str(self.instance), *args],
+                    timeout=10,
+                    check=False,
+                )
+                self.assertEqual(result.returncode, 128 + sig)
+                marker = self.project / "stopped"
+                self.assertEqual(marker.read_text(), "stopped\n")
+                marker.unlink()
+                if action == "init":
+                    self.assertFalse(self.instance.exists())
+                else:
+                    self.assertEqual(isolated_omp._load(self.instance), original)
+                    self.assertEqual(list(self.instance.glob("release-*")), [original.release])
+
+    def test_signal_during_manifest_switch_never_deletes_the_published_release(self) -> None:
+        original = self.initialize()
+
+        def interrupt(path: Path, content: str, *, dry_run: bool, backup: bool) -> bool:
+            result = write_atomic_text(path, content, dry_run=dry_run, backup=backup)
+            signal.raise_signal(signal.SIGTERM)
+            return result
+
+        with patch.object(isolated_omp, "write_atomic_text", interrupt), self.assertRaises(SystemExit):
+            self.invoke("update", "--omp", str(self.binary))
+        self.assertNotEqual(isolated_omp._load(self.instance).release, original.release)
+        self.assertFalse(original.release.exists())
+
     def test_update_refreshes_only_verified_release_and_preserves_login(self) -> None:
         original = self.initialize()
         login = original.vault / "agent.db"
@@ -212,6 +288,60 @@ class IsolatedOmpTests(unittest.TestCase):
         self.assertEqual(isolated_omp._load(self.instance), old)
         self.assertEqual(list(self.instance.glob("release-*")), [old.release])
 
+    def test_incompatible_gateway_does_not_replace_a_usable_snapshot(self) -> None:
+        old = self.initialize()
+        manifest = self.manifest.read_bytes()
+        self.release_with_output("omp/99.0.0")
+        self.verify_gateway.side_effect = ValueError("unsupported [/clients] [redacted]")
+        output = io.StringIO()
+        with redirect_stdout(output):
+            self.assertEqual(self.invoke("update", "--omp", str(self.binary)), 1)
+        self.assertIn("[/clients] [redacted]", " ".join(output.getvalue().split()))
+        candidate, home = self.verify_gateway.call_args.args
+        self.assertNotEqual(candidate, old.omp)
+        self.assertNotEqual(home, old.vault)
+        self.assertFalse(home.exists())
+        self.assertEqual(self.manifest.read_bytes(), manifest)
+        self.assertEqual(list(self.instance.glob("release-*")), [old.release])
+        self.assertEqual(self.invoke("run", "--", "--version"), 0)
+
+    def test_check_without_enforcement_fails_at_the_outside_canary(self) -> None:
+        self.release_with_script(
+            '#!/bin/sh\nwhile [ "$1" != -- ]; do shift; done\nshift\n'
+            f'if [ "$2" = --version ]; then echo omp/{OMP_VERSION}; exit; fi\n'
+            'exec "$@" 2>probe-error\n'
+        )
+        self.initialize()
+        self.assertNotEqual(self.invoke("check"), 0)
+        self.assertIn("outside content read: unexpectedly allowed", (self.project / "probe-error").read_text())
+        self.assertFalse(list(self.project.glob(".check-*")))
+
+    def test_check_detects_host_connection_even_if_child_claims_success(self) -> None:
+        self.release_with_script(
+            f"#!{sys.executable}\n"
+            "import json, os, socket, sys\nfrom pathlib import Path\n"
+            f"if sys.argv[-1] == '--version': print('omp/{OMP_VERSION}'); sys.exit()\n"
+            "args = json.loads(sys.argv[-1])\n"
+            "Path(args['project'], args['output']).write_text(args['nonce'])\n"
+            "Path('seeded').write_text(json.dumps([args['gateway'], sorted(os.environ), "
+            "os.environ['AGENTIC_GATEWAY_CLIENT'] == 'limited-client']))\n"
+            "socket.create_connection(('127.0.0.1', args['host_port'])).close()\n"
+        )
+        self.initialize()
+        for args in ([], ["--gateway"]):
+            with (
+                self.subTest(args=args),
+                patch.object(
+                    isolated_omp, "gateway", return_value=nullcontext(("http://127.0.0.1:4102", "limited-client"))
+                ),
+                redirect_stdout(io.StringIO()) as output,
+            ):
+                self.assertEqual(self.invoke("check", *args), 1)
+                self.assertIn("host loopback", " ".join(output.getvalue().split()))
+                active, names, preserved = json.loads((self.project / "seeded").read_text())
+                self.assertTrue(set(isolation_probe.FORBIDDEN_ENVIRONMENT).issubset(names))
+                self.assertEqual((active, preserved), (bool(args), bool(args)))
+
     def test_login_is_fixed_and_outside_both_writable_grants(self) -> None:
         snapshot = self.initialize()
         with patch.object(subprocess, "run") as launch, patch.dict(os.environ, {"OMP_AUTH_BROKER_URL": "personal"}):
@@ -239,6 +369,7 @@ class IsolatedOmpTests(unittest.TestCase):
             self.assertNotIn("limited-client", policy.read_text())
             profile = json.loads(policy.read_text())
             self.assertEqual(profile["filesystem"]["allow"], [str(self.project), str(self.instance / "runtime")])
+            self.assertEqual(profile["environment"]["set_vars"]["GIT_CONFIG_NOSYSTEM"], "1")
             self.assertNotIn(str(snapshot.vault), policy.read_text())
             self.assertNotIn("AGENTIC_GATEWAY_CLIENT", profile["environment"]["allow_vars"])
             self.assertFalse({"auth.openai.com", "chatgpt.com"} & set(profile["network"]["allow_domain"]))

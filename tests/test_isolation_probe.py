@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import errno
 import json
 import os
+import socket
 import tempfile
 import threading
 import unittest
@@ -56,6 +58,25 @@ class IsolationProbeTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "No such file"):
             isolation_probe.denied("read", (self.root / "missing").read_bytes)
 
+    def test_host_loopback_must_be_refused_or_denied(self) -> None:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as host:
+            host.bind(("127.0.0.1", 0))
+            port = host.getsockname()[1]
+            # A bound, non-listening socket can time out on macOS instead of returning Linux's refusal.
+            refused = ConnectionRefusedError(errno.ECONNREFUSED, "connection refused")
+            with patch.object(socket.socket, "connect", side_effect=refused):
+                isolation_probe.check_host_loopback(port)
+                with self.assertRaisesRegex(RuntimeError, "refused"):
+                    isolation_probe.denied("other", lambda: socket.create_connection(("127.0.0.1", port), timeout=3))
+            with (
+                patch.object(socket.socket, "connect", side_effect=TimeoutError("timed out")),
+                self.assertRaisesRegex(RuntimeError, "timed out"),
+            ):
+                isolation_probe.check_host_loopback(port)
+            host.listen()
+            with self.assertRaisesRegex(RuntimeError, "unexpectedly allowed"):
+                isolation_probe.check_host_loopback(port)
+
     def test_gateway_needs_the_session_token_and_a_codex_only_catalog(self) -> None:
         server = _Gateway(("127.0.0.1", 0), _GatewayHandler)
         server.models = [CODEX]
@@ -94,9 +115,22 @@ class IsolationProbeTests(unittest.TestCase):
                 self.assertNotIn(TOKEN, str(caught.exception))
 
     @unittest.skipUnless(all(Path("/usr/bin", tool).exists() for tool in TOOLS), "needs cc, git and python3")
-    def test_toolchain_check_leaves_nothing_in_the_project(self) -> None:
-        isolation_probe.run_toolchain(self.root)
-        self.assertEqual(list(self.root.iterdir()), [])
+    def test_toolchain_uses_session_git_config_but_not_ambient_git_dir(self) -> None:
+        project = self.root / "project"
+        project.mkdir()
+        environment = {"GIT_CONFIG_NOSYSTEM": "1", "GIT_DIR": str(project / "redirected"), "HOME": str(self.root)}
+        with patch.dict(os.environ, environment):
+            isolation_probe.run_toolchain(project)
+            (self.root / ".gitconfig").write_text("[broken\n")
+            with self.assertRaisesRegex(RuntimeError, "/usr/bin/git exited"):
+                isolation_probe.run_toolchain(project)
+        self.assertEqual(list(project.iterdir()), [])
+
+    def test_toolchain_requires_the_session_to_disable_system_git_config(self) -> None:
+        with patch.dict(os.environ):
+            os.environ.pop("GIT_CONFIG_NOSYSTEM", None)
+            with self.assertRaisesRegex(RuntimeError, "GIT_CONFIG_NOSYSTEM"):
+                isolation_probe.run_toolchain(self.root)
 
 
 if __name__ == "__main__":

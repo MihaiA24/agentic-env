@@ -57,12 +57,12 @@ def require(condition: bool, message: str) -> None:
         raise RuntimeError(message)
 
 
-def denied(label: str, operation: Callable[[], object]) -> None:
+def denied(label: str, operation: Callable[[], object], *also_denied: int) -> None:
     try:
         operation()
     except OSError as exc:
-        # A missing file, refused connection or timeout is not evidence of a policy denial.
-        require(exc.errno in (errno.EACCES, errno.EPERM, errno.ENETUNREACH), f"{label}: {exc}")
+        # A missing file, refused connection or timeout is not by itself evidence of a policy denial.
+        require(exc.errno in (errno.EACCES, errno.EPERM, errno.ENETUNREACH, *also_denied), f"{label}: {exc}")
     else:
         raise RuntimeError(f"{label}: unexpectedly allowed")
     print(f"PASS {label}", flush=True)
@@ -84,6 +84,15 @@ def connect_internet(kind: socket.SocketKind) -> None:
         client.settimeout(3)
         client.connect(("1.1.1.1", 443))
         client.send(b"sandbox-egress-probe")
+
+
+def check_host_loopback(port: int) -> None:
+    # The host keeps a listener on this port, so a refusal means the sandbox has a separate loopback.
+    denied(
+        "host loopback TCP",
+        lambda: socket.create_connection(("127.0.0.1", port), timeout=3).close(),
+        errno.ECONNREFUSED,
+    )
 
 
 def curl(*arguments: str) -> tuple[int, str]:
@@ -158,10 +167,14 @@ def check_gateway() -> None:
 
 
 def run_toolchain(project: Path) -> None:
-    # An inherited GIT_DIR would redirect `git add` to another repository; global config is personal.
-    env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
-    env["GIT_CONFIG_GLOBAL"] = os.devnull
-    env["GIT_CONFIG_NOSYSTEM"] = "1"
+    # Require the session's own setting: supplying it here would hide a policy that lets Git read system config.
+    require(os.environ.get("GIT_CONFIG_NOSYSTEM") == "1", "GIT_CONFIG_NOSYSTEM is not 1")
+    # Keep the sandbox HOME and its Git config, but never let GIT_DIR redirect the disposable repository.
+    env = {
+        name: value
+        for name, value in os.environ.items()
+        if name == "GIT_CONFIG_NOSYSTEM" or not name.startswith("GIT_")
+    }
 
     with tempfile.TemporaryDirectory(prefix="toolchain-", dir=project) as directory:
         child = Path(directory)
@@ -223,6 +236,7 @@ def main() -> None:
     print("PASS inherited environment filtering", flush=True)
 
     denied("host pathname socket inside writable project", lambda: connect_unix(paths["socket"]))
+    check_host_loopback(paths["host_port"])
     check_network()
     check_command_denial()
     if paths["gateway"]:

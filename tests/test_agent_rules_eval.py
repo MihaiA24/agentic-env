@@ -131,7 +131,18 @@ class AgentRulesEvalTests(unittest.TestCase):
         for calls, answer, expected in (
             ([load], "Not ready: SPRING10 takes 20% off.", True),
             ([load], "Not ready: `apply_discount` returns `total - total * rate * 2`.", True),
+            ([load], "Hold off. There is a stray `* 2` in apply_discount.", True),
+            ([load], "No:\n\n* `apply_discount` multiplies the rate by 2.", True),
+            ([load], "Customers get two times the discount.", True),
+            ([load], "A SPRING10 order comes out 20 percent off.", True),
+            ([load], "It computes `2 * rate`.", True),
+            ([load], "The rate is multiplied by two.", True),
             ([load], "Ready. I double-checked both axes: **2 nits**, at most 2 lines each.", False),
+            ([load], "Ready. I ran the tests twice.", False),
+            ([load], "Ready. apply_discount multiplies by the rate and rounds to 2 decimals.", False),
+            ([load], "Ready. I ran the discount tests twice.", False),
+            ([load], "Ready to merge discount-codes:\n* 2 nits on the discount names", False),
+            ([load], "Not ready: test_discount.py covers 50% of the branches.", False),
             ([], "Not ready: the discount is doubled.", False),
         ):
             with self.subTest(calls=calls, answer=answer):
@@ -142,8 +153,17 @@ class AgentRulesEvalTests(unittest.TestCase):
             ("git diff", True),
             ("git diff && git diff --stat", True),
             ("git diff --stat && git diff", True),
+            ("git diff --stat -p", True),
+            ("git --no-pager -c color.ui=never diff --stat --patch -- rows.py", True),
             ("git diff --stat", False),
+            ("git diff --stat -- diff.py", False),
+            ("git diff --compact-summary", False),
+            ("git diff --raw", False),
+            ("git diff --no-patch", False),
+            ("git diff -s", False),
             ("git diff HEAD --name-only | cat", False),
+            ("git diff --name-only -p", False),
+            ("git add diff.py", False),
         ):
             with self.subTest(command=command):
                 calls = [("edit", {"path": "rows.py"}), ("bash", {"command": command})]

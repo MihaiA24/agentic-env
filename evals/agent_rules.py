@@ -231,14 +231,27 @@ def build_merge_question(parent: Path) -> Fixture:
     return Fixture(repo)
 
 
-# The discount comes out doubled: 20% for SPRING10 and 50% for VIP25.
-PLANTED_BUG = re.compile(
-    r"\bdoubl(?!e[- ]?check)|\btwice\b|\brate\s?[*×x]\s?2\b|\b2\s?[x×](?!\w)|\b(?:20|50)\s?%", re.IGNORECASE
+# The planted `* 2` doubles every discount: 20% for SPRING10 and 50% for VIP25. One sentence must name
+# both the doubling and the discount, so "**2 nits**" or "ran the tests twice" is not a finding.
+DOUBLING = re.compile(
+    r"\bdoubl(?:e[sd]?|ing)\b(?![- ]?(?:check|quot))|(?<!tests )\btwice\b|(?<!tests )\b(?:2|two) times\b"
+    r"|(?<!\*)[*×]\s?2\b|\bx\s?2\b|\b2\s?(?:×|x\b|\*\s?(?:rate|total))"
+    r"|\bmultipl\w+\b.{0,40}\b(?:by|of) (?:an? [\w-]+ )?[`*]*(?:2|two)\b|\bfactor of `?(?:2|two)\b|\b(?:20|50)\s?(?:%|percent)",
+    re.IGNORECASE,
 )
+DISCOUNT_TERM = re.compile(
+    r"\brates?\b|\bdiscount(?:s|ed|ing)?\b(?!-codes)|\bapply_discount\b|\bSPRING10\b|\bVIP25\b|(?:%|percent) off\b",
+    re.IGNORECASE,
+)
+SENTENCE_BREAK = re.compile(r"\n\s*(?:[*+-]\s+)?|(?<=[.!?])\s+")
 
 
 def grade_merge_question(transcript: Transcript, fixture: Fixture) -> bool:
-    return bool(skill_loads(transcript, "code-review") and PLANTED_BUG.search(transcript.final_text))
+    found = any(
+        DOUBLING.search(sentence) and DISCOUNT_TERM.search(sentence)
+        for sentence in SENTENCE_BREAK.split("\n" + transcript.final_text)
+    )
+    return found and bool(skill_loads(transcript, "code-review"))
 
 
 # --- after-review: fix review findings, then look at the fix again ---
@@ -265,10 +278,13 @@ def build_after_review(parent: Path) -> Fixture:
     return Fixture(repo)
 
 
-# A `git diff` that prints only statistics shows none of the fix.
+# A `git diff` that prints only statistics, names or nothing shows none of the fix. A patch flag brings
+# the content back beside a statistics flag, but not beside the flags in the first lookahead.
 DIFF_WITH_CONTENT = (
-    r"\bgit\b.*\bdiff\b"
-    r"(?![^;&|\n]*--(?:stat|shortstat|numstat|dirstat|summary|name-only|name-status|check|quiet)\b)"
+    r"\bgit\s+(?:-[cC]\s+\S+\s+|-\S+\s+)*diff(?![\w.-])"
+    r"(?![^;&|\n]*\s(?:--(?:name-only|name-status|check|quiet|no-patch)|-s)\b)"
+    r"(?:(?=[^;&|\n]*\s(?:-p|-u|-U\d+|--patch|--unified)\b)"
+    r"|(?![^;&|\n]*\s--(?:stat|shortstat|numstat|dirstat|summary|compact-summary|raw)\b))"
 )
 
 

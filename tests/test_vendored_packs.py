@@ -137,6 +137,7 @@ KEPT: dict[str, tuple[str, ...]] = {
     ),
     "pstack/skills/how/SKILL.md": ("`how` is read-only by purpose.",),
     "pstack/skills/maintain-verification-skill/SKILL.md": (
+        "A feature-map recipe is not a check",
         "Leave each check's input, assertion, limit and expected result as they are",
         "Before the first command that can run app code, read the verifier's launch path.",
         "Creating a branch, committing, pushing and opening a PR are four separate effects",

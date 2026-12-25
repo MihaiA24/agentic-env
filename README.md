@@ -9,6 +9,7 @@ Install and maintain an OMP-primary, Hermes-secondary stack.
 - [Skill routing](guides/skill-routing.md): choose a skill for the task; every curated skill, when it runs, and who starts it.
 - [Review skill upstreams](guides/review-skill-upstreams.md): bring upstream changes to the curated skill packs into this repository and keep the local adaptations.
 - [OMP in T3 Code and PyCharm](guides/omp-acp.md): install optional desktop clients, register native ACP, and select OpenAI Fast with `/fast`.
+- [Isolated OMP on Chuwi](guides/omp-isolation.md): grant one Linux project, keep the Codex login outside the sandbox and verify enforcement.
 
 ## Quick usage
 
@@ -28,6 +29,7 @@ agentic-bootstrap
 | `agentic-install-skills-mcps` | Install selected skills and MCP tooling |
 | `agentic-configure-agent-mcps` | Add missing managed entries; report existing drift |
 | `agentic-configure-acp` | Copy ACP JSON or add OMP to PyCharm/T3 Code without replacing existing settings |
+| `agentic-omp-isolated` | Opt into Linux project isolation; initialize, check, log in, run or update an instance |
 | `agentic-stack-doctor` | Read-only diagnosis; OMP failures exit 1, secondary/Hermes failures warn |
 | `agentic-skill-drift` | Read-only: compare curated skills against their pack sources and upstreams |
 

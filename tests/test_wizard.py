@@ -85,7 +85,7 @@ class WizardTests(unittest.TestCase):
             env_file = root / ".env"
             original = "KEEP='existing configuration'\n"
             env_file.write_text(original)
-            for value in ("both ' and \" quotes", "two\nlines", "carriage\rreturn", r"it's \new"):
+            for value in ("both ' and \" quotes", "two\nlines", "carriage\rreturn", r"it's \new", "it's C:\\"):
                 with self.subTest(value=value):
                     result = subprocess.run(
                         ["bash", str(wizard), str(env_file), value], capture_output=True, text=True, check=False
@@ -129,7 +129,7 @@ class WizardTests(unittest.TestCase):
             wizard = root / "wizard.sh"
             wizard.write_text(wizard_library() + KEEP_TOKEN)
             env_file = root / ".env"
-            for seed in ('"a\\nb"', "'it's'", "abc#x", "`x`"):
+            for seed in ('"a\\nb"', "'it's'", "abc#x", "`x`", '"abc\\" # note"', "'abc\\' # note'"):
                 for prompt in ("ask", "ask_secret"):
                     with self.subTest(seed=seed, prompt=prompt):
                         original = f"KEEP='existing'\nWIZARD_TOKEN={seed}\n"
@@ -157,18 +157,30 @@ class WizardTests(unittest.TestCase):
                         self.assertEqual(parse_env(env_file), {"KEEP": "existing", "WIZARD_TOKEN": typed})
 
     def test_values_that_may_span_lines_are_never_partly_replaced(self) -> None:
+        seeds = (
+            '"abc',
+            '"abc\\"',
+            '"one\ntwo"',
+            "'one\ntwo'",
+            "'it\\'s\ntwo'",
+            "`one\ntwo`",
+            '"{\\"a\\": 1,\n\\"b\\": 2}"',
+        )
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            wizard = root / "wizard.sh"
-            wizard.write_text(wizard_library() + KEEP_TOKEN)
+            library = wizard_library()
+            asking = root / "asking.sh"
+            asking.write_text(library + KEEP_TOKEN)
+            writing = root / "writing.sh"
+            writing.write_text(library + '\nENV_FILE="$1"\nwrite_env WIZARD_TOKEN typed\n')
             env_file = root / ".env"
-            for seed in ('"abc', '"one\ntwo"', "'one\ntwo'", "`one\ntwo`", '"{\\"a\\": 1,\n\\"b\\": 2}"'):
-                for prompt in ("ask", "ask_secret"):
-                    with self.subTest(seed=seed, prompt=prompt):
+            for seed in seeds:
+                for script, prompt in ((asking, "ask"), (asking, "ask_secret"), (writing, "")):
+                    with self.subTest(seed=seed, script=script.name, prompt=prompt):
                         original = f"WIZARD_TOKEN={seed}\nKEEP='existing'\n"
                         env_file.write_text(original)
                         result = subprocess.run(
-                            ["bash", str(wizard), str(env_file), prompt],
+                            ["bash", str(script), str(env_file), prompt],
                             input="typed\n",
                             capture_output=True,
                             text=True,
@@ -176,4 +188,5 @@ class WizardTests(unittest.TestCase):
                         )
                         self.assertNotEqual(result.returncode, 0)
                         self.assertIn("Cannot replace WIZARD_TOKEN", result.stderr)
+                        self.assertFalse((root / ".env.kept").exists(), "asked for a value it cannot write")
                         self.assertEqual(env_file.read_text(), original)

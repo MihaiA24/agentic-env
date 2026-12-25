@@ -26,7 +26,7 @@ With any outcome, name the open check mismatches and product regressions beside 
 
 Only edit the verification skill's own directory (its SKILL.md, features/, its CLI, its smoke test and any other harness scripts it owns). Never edit product code during a run: a behavior the map describes that the app no longer does is either doc drift (fix the map) or a product regression (report it, don't paper over it in docs).
 
-Checks are the user's approved behavior. Leave each check's input, assertion, limit and expected result as they are, even when the app no longer matches them: report the old and new result and let the user decide. You may fix a driver command that a check calls, as long as none of those change.
+Checks are the user's approved behavior: the commands the verifier lists as checks, each with fixed input and an expected result. A feature-map recipe is not a check, so sort its mismatches by the rule above. Leave each check's input, assertion, limit and expected result as they are, even when the app no longer matches them: report the old and new result and let the user decide. You may fix a driver command that a check calls, as long as none of those change.
 
 ## Permissions
 

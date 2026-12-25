@@ -89,6 +89,20 @@ confirm() {
   [[ "$reply" =~ ^[Yy] ]]
 }
 
+# _replaceable KEY refuses a saved KEY whose quote never closes on its line: the
+# value may run on, and replacing only that line would leave the rest of a secret
+# behind. ask and ask_secret call it first, so they never ask for a value that
+# write_env cannot save.
+_replaceable() {
+  local opens="^${1}=[[:space:]]*[\"'\`]"
+  local closes="^${1}=[[:space:]]*(\"([^\"\\\\]|\\\\.)*\"|'([^'\\\\]|\\\\.)*'|'[^']*'[[:space:]]*(#.*)?\$|\`[^\`]*\`)"
+  [[ -f "$ENV_FILE" ]] || return 0
+  if grep -E "$opens" "$ENV_FILE" | grep -vE "$closes" >/dev/null; then
+    printf 'Cannot replace %s: its saved value in %s may span several lines. Remove it by hand, then re-run.\n' "$1" "$ENV_FILE" >&2
+    return 1
+  fi
+}
+
 # _existing KEY prints KEY's single-line dotenv value without evaluating shell
 # syntax: quotes and inline " # comments" are read the way dotenv readers do.
 # Returns 1 if KEY is absent, or 2 for forms dotenv readers disagree on or
@@ -105,7 +119,9 @@ _existing() {
     rest="${value:1}"; value="${rest%%"$q"*}"; rest="${rest:${#value}}"
     # rest is the closing quote plus an optional "# comment"; empty if unclosed.
     [[ "$rest" =~ ^.[[:space:]]*(#.*)?$ ]] || bad=1
-    [[ "$q" == \' || ( "$value" != *'\n'* && "$value" != *'\r'* ) ]] || bad=1
+    [[ "$q" == \' || ( "$value" != *'\n'* && "$value" != *'\r'* && "$value" != *\\ ) ]] || bad=1
+    # 'a\' # b' is one value to dotenv readers; 'a\' alone is how write_env saves a\.
+    [[ "$value" != *\\ || "${rest:1}" != *\'* ]] || bad=1
   else
     value="${value%%[[:space:]]#*}"
     value="${value%"${value##*[![:space:]]}"}"
@@ -120,10 +136,12 @@ _existing() {
 
 # ask KEY "Prompt" reads a value into $KEY. Offers the existing .env value as
 # a default on re-runs (Enter keeps it). Visible input (non-secret), edited
-# with Readline. Fails at EOF with no input. If _existing can't read the saved
-# value it must be typed again: a bare Enter re-prompts.
+# with Readline. Fails at EOF with no input, or if write_env could not replace
+# the saved value. If _existing can't read the saved value it must be typed
+# again: a bare Enter re-prompts.
 ask() {
   local key="$1" prompt="$2" current input s=$'\001' e=$'\002' p rc=0 existing_rc=0
+  _replaceable "$key" || return 1
   current=$(_existing "$key") || existing_rc=$?
   # Readline needs the colour codes wrapped in \001..\002 to place the cursor.
   p="  $s$BOLD$e$prompt$s$RESET$e "
@@ -141,6 +159,7 @@ ask() {
 # ask_secret KEY "Prompt" is like ask, re-prompts included, but input is hidden.
 ask_secret() {
   local key="$1" prompt="$2" current input rc=0 existing_rc=0
+  _replaceable "$key" || return 1
   current=$(_existing "$key") || existing_rc=$?
   while :; do
     if [[ -n "$current" ]]; then
@@ -160,30 +179,24 @@ ask_secret() {
 
 # write_env KEY VALUE upserts a literal single-line dotenv value and sets $KEY.
 # Creates ENV_FILE at mode 0600; writes through a symlink and keeps existing mode.
-# Refuses a saved KEY whose quote never closes on its line: the value may run on,
-# and replacing only that line would leave the rest of a secret behind.
+# Refuses a saved KEY that _replaceable refuses.
 # ponytail: literal quotes only; use a consumer-specific serializer for mixed
-# quotes or apostrophes combined with literal \n/\r sequences.
+# quotes or apostrophes combined with literal \n/\r sequences or a final \.
 write_env() {
   local key="$1" value="$2" tmp quote="'"
-  local opens="^${1}=[[:space:]]*[\"'\`]"
-  local closes="^${1}=[[:space:]]*(\"([^\"\\\\]|\\\\.)*\"|'[^']*'|\`[^\`]*\`)"
   if [[ "$value" == *$'\n'* || "$value" == *$'\r'* ]]; then
     printf 'Cannot write %s: write_env requires a single-line value.\n' "$key" >&2
     return 1
   fi
   if [[ "$value" == *\'* ]]; then
-    if [[ "$value" == *\"* || "$value" == *'\n'* || "$value" == *'\r'* ]]; then
+    if [[ "$value" == *\"* || "$value" == *'\n'* || "$value" == *'\r'* || "$value" == *\\ ]]; then
       printf 'Cannot write %s losslessly: use a serializer for your dotenv consumer.\n' "$key" >&2
       return 1
     fi
     quote='"'
   fi
+  _replaceable "$key" || return 1
   [[ -e "$ENV_FILE" ]] || (umask 077 && : > "$ENV_FILE")
-  if grep -E "$opens" "$ENV_FILE" | grep -vE "$closes" >/dev/null; then
-    printf 'Cannot replace %s: its saved value in %s may span several lines. Remove it by hand, then re-run.\n' "$key" "$ENV_FILE" >&2
-    return 1
-  fi
   tmp=$(mktemp)
   grep -vE "^${key}=" "$ENV_FILE" > "$tmp" || true
   printf '%s=%s%s%s\n' "$key" "$quote" "$value" "$quote" >> "$tmp"

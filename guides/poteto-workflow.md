@@ -179,11 +179,11 @@ Each prompt states the outcome and asks for proof. The verifier and `AGENTS.md` 
 | Check the agent's reasoning | `/teach me why you implemented it this way and not [alternative].` |
 | Review | `/code-review [paths] in WIP mode against [baseline commit]. Use [ticket or brief] as the spec.` Without a baseline it uses the PR's base or the default branch. Without a spec it still reviews for standards and bugs. |
 | Pull request | `/pr for this branch. As evidence, show the before and after that best prove the change, with the command that reproduces them, and screenshots for a UI. Link longer output, and say what is unverified.` |
-| Ticket to PR/MR | `Take [ticket] to an open PR/MR. Implement it and prove it with /verify-<app>. Run /code-review against [base] with the ticket as the spec, fix what it finds, and review the fixes. Then commit, push and open the PR/MR with a /pr body. Watch CI and report the result. Stop before merging.` |
+| Ticket to PR/MR | `Take [ticket] to an open PR/MR, on a new branch from [base]. Implement it and prove it with /verify-<app>. Run /code-review against [base] with the ticket as the spec, fix what it finds, and review the fixes. Then commit, push and open the PR/MR with a /pr body. Watch CI and report the result. Stop before merging.` |
 | Review comments | `List every unresolved comment on [PR/MR]: threads, review bodies and plain comments. Mark each one as a fix, a false positive (with the code that shows it) or intended, and wait for my pick. Then fix, re-verify, review the fixes, and show me the replies before you post them. Leave the threads of rejected human comments open.` |
 | Ready to merge? | `Is [branch] ready to merge into [base]? Run /code-review before you answer.` |
 
-Sending the ticket prompt approves that commit, push and PR/MR, and nothing after them.
+Sending the ticket prompt approves that branch, commit, push and PR/MR, and nothing after them.
 
 Proof shows the action and its result. For a UI that is screenshots before the action and of the end state, with a video when the states in between matter. For a CLI it is the command, output and exit status, and for a service the requests, responses and stored state.
 

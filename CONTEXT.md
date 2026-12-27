@@ -3,7 +3,7 @@
 ## Core terms
 
 - **Agent stack**
-  - The canonical local tooling set managed in this folder: `omp`, `codex`, `claude`, `codebase-memory-mcp`, plus the opt-in `hermes` and its `agentmemory` provider. `lean-ctx` was removed stack-wide on 2026-09-02 (ADR-0009).
+  - The canonical local tooling set managed in this folder: `omp`, `codex`, `claude`, plus the opt-in `codebase-memory-mcp`, `hermes` and its `agentmemory` provider. `lean-ctx` was removed stack-wide on 2026-09-02 (ADR-0009).
 
 - **Primary harness**
   - The agent the stack is chosen for and validated against: `omp`. Its wiring is mandatory: the installer enforces it, the smoke test verifies it, and the stack doctor fails without it. Every other agent is a supported agent or an installed agent; neither drives tool selection.
@@ -30,7 +30,7 @@
   - _Avoid_: Project onboarding, project lifecycle management
 
 - **Project memory stack**
-  - The project context layer agents use. On the primary harness, OMP core owns context I/O and search, Mnemopi holds narrative memory, and `codebase-memory-mcp` answers structural code-graph queries when its enable litmus fires. Hermes, when selected, gets `codebase-memory-mcp` and `agentmemory` wiring (unmeasured); installed agents get none.
+  - The project context layer agents use. On the primary harness, OMP core owns context I/O and search, Mnemopi holds narrative memory, and the opt-in `codebase-memory-mcp` answers structural code-graph queries when its enable litmus fires. Hermes, when selected, gets `codebase-memory-mcp` and `agentmemory` wiring (unmeasured); installed agents get none.
   - _Avoid_: Memory MCP stack, AI context stack
 
 ## Stack lifecycle states
@@ -123,7 +123,7 @@ Every tracked tool or process is in exactly one state; the state names the bar f
     - `agentic-bootstrap`
     - legacy split path:
       - `agentic-install-agents --all --yes`
-      - `agentic-install-skills-mcps --mcp codebase-memory-mcp --yes`
+      - `agentic-install-skills-mcps --skill-profile default --agent-rules --yes`
       - `agentic-configure-agent-mcps --yes`
   - _Avoid_: Deployment (unqualified; it can mean either fresh install or curated stack update)
 

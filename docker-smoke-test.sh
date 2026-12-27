@@ -72,8 +72,8 @@ if [ "$SKIP_INSTALL" != "1" ]; then
   run_cmd "uv tool install --force --python \"$_python\" ."
   echo "[3/5] Running one-shot bootstrap"
   run_cmd "agentic-bootstrap"
-  # Hermes and agentmemory are opt-in, so the default bootstrap leaves no trace of them.
-  for command in hermes agentmemory; do
+  # These are opt-in, so the default bootstrap leaves no trace of them.
+  for command in hermes agentmemory codebase-memory-mcp; do
     if command -v "$command" >/dev/null 2>&1; then
       echo "Default bootstrap installed the opt-in $command" >&2
       exit 1
@@ -111,11 +111,11 @@ require_command() {
 
 for command in agentic-bootstrap agentic-install-agents agentic-install-skills-mcps \
   agentic-configure-agent-mcps agentic-stack-doctor \
-  agentic-skill-drift omp codex claude codebase-memory-mcp; do
+  agentic-skill-drift omp codex claude; do
   require_command "$command"
 done
 
-for command in omp codex claude codebase-memory-mcp; do
+for command in omp codex claude; do
   echo "Version evidence: $command"
   "$command" --version
 done

@@ -58,8 +58,8 @@ class BootstrapPhaseResult:
 def _parse(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
-            "Install or update the agent CLIs, skills and MCP tooling, wire them, then run\n"
-            "the doctor. A new host gets OMP, Codex, Claude Code and the --skill-profile packs;\n"
+            "Install or update the agent CLIs and skills, wire them, then run the doctor.\n"
+            "A new host gets OMP, Codex, Claude Code and the --skill-profile packs;\n"
             "an existing host gets the latest CLIs, refreshes the roster skills it has, is\n"
             "offered each missing roster skill until declined or installed, and loses\n"
             "dropped skills nobody edited. Update this package first: git pull && uv tool install --force ."
@@ -189,8 +189,8 @@ def _bootstrap_plan(args: argparse.Namespace) -> list[BootstrapPhase] | None:
             if manifest is None or manifest.profile(args.skill_profile) is None:
                 return None
         install_args = ["--all", "--update", "--yes"]
-        # agentmemory serves only Hermes, so it is opt-in with it.
-        skill_args = ["--converge", "--mcp", "codebase-memory-mcp", "--agent-rules"]
+        # Both MCP servers are opt-in: only Hermes, itself opt-in, registers them.
+        skill_args = ["--converge", "--agent-rules"]
         skill_args.extend(["--skill-profile", args.skill_profile])
         if args.yes:
             skill_args.append("--yes")

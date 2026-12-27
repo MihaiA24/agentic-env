@@ -343,9 +343,10 @@ class InstallSkillsMcpsTests(unittest.TestCase):
             [
                 (b"Select skills to install", b"\r"),
                 (b"Install skills where?", b"\r"),
-                # Hermes and agentmemory start unchecked, so the first `a` selects all rows.
+                # Hermes starts unchecked, so the first `a` selects all rows.
                 (b"Install skills for which agents?", b"aa\r"),
-                (b"Select MCP tooling", b"aa\r"),
+                # Both MCP rows start unchecked: accepting the defaults installs nothing.
+                (b"Select MCP tooling", b"\r"),
                 (b"recommended agent rules", b"n\r"),
             ],
             argv=["--skill", "tdd"],

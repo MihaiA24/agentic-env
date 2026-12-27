@@ -3,9 +3,10 @@
 Mandatory checks cover the OMP-primary layer (DECISIONS_AI_TOOLING.md "Live
 wiring"): any failure exits 1 and names the corrective command. Claude Code and
 Codex are installed agents (CLI + skills, no managed config) and get a binary
-check that only warns. Hermes and its agentmemory provider are opt-in: they are
-checked, as warnings, only when Hermes is on PATH. Binary checks
-are floors: at or above STACK_VERSION_FLOORS passes, below fails.
+check that only warns. Hermes, its agentmemory provider and codebase-memory-mcp
+are opt-in: they are checked, as warnings, only when Hermes is on PATH, or for
+codebase-memory-mcp when the binary itself is. Binary checks are floors: at or
+above STACK_VERSION_FLOORS passes, below fails.
 Nothing is written.
 """
 
@@ -323,16 +324,16 @@ def _check_hermes() -> list[Check]:
 
 
 def run_checks() -> list[Check]:
-    checks = [
-        _check_binary("omp", fix=FIX_BOOTSTRAP, mandatory=True),
-        _check_binary("codebase-memory-mcp", fix=FIX_CODEBASE_MEMORY, mandatory=True),
-    ]
+    checks = [_check_binary("omp", fix=FIX_BOOTSTRAP, mandatory=True)]
     # OMP 19.3 loads neither the legacy Pi root nor other agents' user config.
     checks.extend(_check_omp_mcp(cfg.OMP_MCP_PATHS[0]))
     checks.extend(_check_agent_config())
     checks.extend(_check_agent_rules())
     checks.extend(_check_skills())
     checks.extend(_check_binary(name, fix=FIX_BOOTSTRAP, mandatory=False) for name in SECONDARY_AGENTS)
+    # Opt-in: checked where it is installed, or where Hermes needs it.
+    if cmd_exists("codebase-memory-mcp") or cmd_exists("hermes"):
+        checks.append(_check_binary("codebase-memory-mcp", fix=FIX_CODEBASE_MEMORY, mandatory=False))
     if cmd_exists("hermes"):
         checks.append(_check_binary("hermes", fix=FIX_HERMES, mandatory=False))
         checks.append(_check_binary("agentmemory", fix=FIX_AGENTMEMORY, mandatory=False))

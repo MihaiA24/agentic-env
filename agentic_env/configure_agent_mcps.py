@@ -648,10 +648,11 @@ def main(argv: list[str] | None = None) -> int:
         )
 
     servers = [MCP_SERVERS[name] for name in server_names]
-    warn_missing_commands(servers)
 
     ok_all = True
     if "hermes" in agents:
+        # OMP registers neither server, so only Hermes needs their commands.
+        warn_missing_commands(servers)
         ok_all = configure_hermes(servers, dry_run=args.dry_run) and ok_all
     if "omp" in agents:
         ok_all = configure_omp(servers, dry_run=args.dry_run) and ok_all

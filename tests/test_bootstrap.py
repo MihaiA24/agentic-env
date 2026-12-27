@@ -39,8 +39,6 @@ class BootstrapTests(unittest.TestCase):
         skills_main.assert_called_once_with(
             [
                 "--converge",
-                "--mcp",
-                "codebase-memory-mcp",
                 "--agent-rules",
                 "--skill-profile",
                 "default",

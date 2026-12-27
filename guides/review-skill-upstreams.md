@@ -42,9 +42,12 @@ The agent edits the worktree only. It does not commit, push, open a PR, run `./l
    ```bash
    uv run --frozen pytest -q
    uv run --frozen agentic-skill-drift --no-installed
+   uv run --frozen python -m agentic_env.skill_scan
    ```
 
    Drift exits 0 when no selected skill and no `derived_from` origin changed upstream after its recorded ref, and no source differs from its recorded fingerprint. A skill without a recorded fingerprint shows `new` and does not fail the check.
+
+   `skill_scan` looks for dangerous content in the skills you changed or added, and prints only the warnings that `origin/main` does not have. It exits 0 when there are none and 1 when there are warnings to read. Most are false alarms, so read each line in its file. Exit 2 means the scan is incomplete.
 
 ## Finish the branch
 

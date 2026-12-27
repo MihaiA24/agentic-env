@@ -119,8 +119,11 @@ Done when `rg -n '<old ref>'` across the repo hits only historical paragraphs.
 ```bash
 uv run --frozen pytest -q
 uv run --frozen agentic-skill-drift --no-installed
+uv run --frozen python -m agentic_env.skill_scan
 ```
 
-Done when pytest passes and drift exits 0. Fix failures and rerun both.
+`skill_scan` runs SkillSpector on each roster skill that differs from `origin/main` and prints the warnings the change introduced, or every warning for a new skill. Exit 1 means there are warnings to read. Read each one in its file and give it a verdict: **harmless**, with the reason, or **risk**, which the user decides on. Exit 2 means the scan is incomplete and proves nothing: fix the cause and rerun it.
 
-Report per pack: old → new ref and the verdict list; the step 5 decisions; the checks and their results. Then offer `./local-ci.sh` with its `local-ci.attestation` commit and a commit or PR, and run none of them unasked.
+Done when pytest passes, drift exits 0, and every `skill_scan` warning has a verdict. Fix failures and rerun all three.
+
+Report per pack: old → new ref and the verdict list; the step 5 decisions; the checks and their results, with each scan warning and its verdict. Then offer `./local-ci.sh` with its `local-ci.attestation` commit and a commit or PR, and run none of them unasked.

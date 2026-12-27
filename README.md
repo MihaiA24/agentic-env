@@ -294,7 +294,7 @@ Pinned revisions come from the pack `source` for remote packs, the `upstream` bl
 uv run --frozen python -m agentic_env.skill_merge --pack mattpocock [--skill <name>] [--from <ref>] [--to <ref>]
 ```
 
-It three-way merges each changed upstream file into the vendored copy, with the pinned revision (`--from`) as the base and the latest (`--to`) as the change, through the same archive cache. A skill entry's `renames` maps upstream file names to local ones (`{"GLOSSARY-FORMAT.md": "CONTEXT-FORMAT.md"}`). It copies new upstream files, deletes files upstream deleted that carry no local change, and leaves conflicts as diff3 markers. Exit **0** is a clean merge, **1** lists the files that need a hand, **2** means a revision could not be fetched. It never edits the manifest. After the merge, resolve the conflicts and check the adaptations that `tests/test_vendored_packs.py` guards. Then move the pin and any reviewed `derived_from` ref, and update `UPSTREAM.md`. [Review skill upstreams](guides/review-skill-upstreams.md) gives the whole procedure. Then record the reviewed state **from the repository root**, for example:
+It three-way merges each changed upstream file into the vendored copy, with the pinned revision (`--from`) as the base and the latest (`--to`) as the change, through the same archive cache. A skill entry's `renames` maps upstream file names to local ones (`{"GLOSSARY-FORMAT.md": "CONTEXT-FORMAT.md"}`). It copies new upstream files, deletes files upstream deleted that carry no local change, and leaves conflicts as diff3 markers. Exit **0** is a clean merge, **1** lists the files that need a hand, **2** means a revision could not be fetched. It never edits the manifest. After the merge, resolve the conflicts and check the adaptations that `tests/test_vendored_packs.py` guards. Then move the pin and any reviewed `derived_from` ref, and update `UPSTREAM.md`. [Review skill upstreams](guides/review-skill-upstreams.md) gives the whole procedure. [Scan the changed skills](#scan-changed-skills). Then record the reviewed state **from the repository root**, for example:
 
 ```bash
 uv run --frozen agentic-skill-drift \
@@ -304,6 +304,16 @@ uv run --frozen agentic-skill-drift \
 Do not use the installed `agentic-skill-drift --update-baseline` for repository maintenance: it writes the installed tool's package data, not this checkout, and reinstalling the tool discards that change. Do not record a baseline just to clear a finding. The CLI runs when invoked; no scheduler is installed.
 
 `--pack NAME --update-baseline` preserves every unselected pack, including entries outside a custom manifest. A pack with any unresolved source fingerprint keeps its entire previous entry, including source and revision; fully resolved selected packs can still update. Exit status is **0** when all selected packs were recorded, **2** when any fingerprint is unresolved, and **1** when the baseline cannot be parsed or written. If no pack can be recorded, the file is not rewritten.
+
+#### Scan changed skills
+
+```bash
+uv run --frozen python -m agentic_env.skill_scan [--base <revision>]
+```
+
+Run it from this checkout after you add or update a curated skill. It downloads a fixed version of [SkillSpector](https://github.com/NVIDIA/SkillSpector) through `uvx`, scans the old and the new version of every roster skill that differs from `--base` (default `origin/main`), and prints the warnings only the new version has. Remote packs are compared at their old and new pins. A new skill prints all its warnings.
+
+Exit **0** means no new warnings, **1** means there are warnings to read, and **2** means the scan is incomplete. Most warnings are false alarms, so read each line in its file. A clean scan does not replace reading the diff: only fixed rules run, without a model. The scan needs no API key, but it can send the names and versions of a skill's dependencies to OSV.dev.
 
 ## Configuration and updates
 

@@ -23,7 +23,7 @@ agentic-bootstrap
 
 | Command | Purpose |
 |---|---|
-| `agentic-bootstrap` | Install or update agents, skills/MCPs, configure, then run doctor |
+| `agentic-bootstrap` | Install or update agents and skills, configure, then run doctor |
 | `agentic-install-agents` | Install OMP, Codex and Claude Code; opt-in Hermes, and T3 Code/PyCharm on macOS |
 | `agentic-install-skills-mcps` | Install selected skills and MCP tooling |
 | `agentic-configure-agent-mcps` | Add missing managed entries; report existing drift |
@@ -37,11 +37,11 @@ Run on a terminal without selection flags, `agentic-install-agents` and `agentic
 
 `--yes` uses the flags as given without prompting. Without a terminal no picker can open, so pass flags.
 
-`agentic-bootstrap` handles a new host and an existing one. It updates OMP, Codex and Claude Code and skips any already current: an installed OMP or Claude Code runs `omp update` or `claude update` (Claude follows its configured release channel), and Codex reinstalls unless it is at or above both npm's latest release and the reviewed version. An updater that cannot update its install, such as a Nix-managed OMP, may leave it in place; the run fails when the updater fails or the install ends below the reviewed version. It also fails when a freshly installed OMP or Codex is not the `omp` or `codex` that `PATH` runs; it never removes the other one. It then converges the skills using the [skills lock](#refresh-skills-on-an-existing-omp-host). It updates a global `skills` binary and the [agent rules](#agent-rules), removes unchanged OMP-excluded and retired descriptors that `agentic-env` installed (the old `ponytail` stub that shadowed the pack skill), and ends with the doctor. It neither installs nor updates Hermes and its `agentmemory` provider ([opt-in](#opt-in-hermes)). Use `--configure-no-skills` to skip both adding and removing descriptors. `agentic-bootstrap --yes` never prompts, so missing roster skills stay unoffered. `agentic-bootstrap --interactive` lets its two install phases open their pickers instead of converging.
+`agentic-bootstrap` handles a new host and an existing one. It updates OMP, Codex and Claude Code and skips any already current: an installed OMP or Claude Code runs `omp update` or `claude update` (Claude follows its configured release channel), and Codex reinstalls unless it is at or above both npm's latest release and the reviewed version. An updater that cannot update its install, such as a Nix-managed OMP, may leave it in place; the run fails when the updater fails or the install ends below the reviewed version. It also fails when a freshly installed OMP or Codex is not the `omp` or `codex` that `PATH` runs; it never removes the other one. It then converges the skills using the [skills lock](#refresh-skills-on-an-existing-omp-host). It updates a global `skills` binary and the [agent rules](#agent-rules), removes unchanged OMP-excluded and retired descriptors that `agentic-env` installed (the old `ponytail` stub that shadowed the pack skill), and ends with the doctor. It neither installs nor updates the opt-in tools: [Hermes and its `agentmemory` provider](#opt-in-hermes), and [`codebase-memory-mcp`](#opt-in-code-graph). Use `--configure-no-skills` to skip both adding and removing descriptors. `agentic-bootstrap --yes` never prompts, so missing roster skills stay unoffered. `agentic-bootstrap --interactive` lets its two install phases open their pickers instead of converging.
 
 Optional desktop clients: `agentic-install-agents --client t3code --client pycharm --yes` uses existing Homebrew on macOS. Desktop picker rows start unchecked and `--all` alone excludes them. Then run `agentic-configure-acp --client t3code --client pycharm` separately; see the [ACP guide](guides/omp-acp.md) for other platforms and prerequisites.
 
-For automation, completed `agentic-bootstrap --summary-format json` runs emit one JSON document on stdout and send progress, including child-process output, to stderr. Add `--dry-run` to report the plan without executing it. Each phase records its arguments, requested/executed/skipped state, skip reason, error and duration. Status is `failed` (exit 1) after any returned or raised phase failure, `partial` (exit 0) when some phases were skipped, or `ok` (exit 0); an all-skipped run is `ok`. Argument errors and interactive cancellation may exit without a JSON report; cancellation stops the workflow.
+For automation, completed `agentic-bootstrap --summary-format json` runs emit one JSON document on stdout and send progress, including child-process output, to stderr. Add `--dry-run` to report the plan without executing it. Each phase records its arguments, requested/executed/skipped state, skip reason, error and duration; an install phase's error names the agents, skill packs or tools that failed. Status is `failed` (exit 1) after any returned or raised phase failure, `partial` (exit 0) when some phases were skipped, or `ok` (exit 0); an all-skipped run is `ok`. Ctrl-C stops the workflow and still prints the report: the current phase is `interrupted`, later ones are `not run`, and the exit code is 130. Argument errors may exit without a JSON report.
 
 ### Skills
 
@@ -66,7 +66,7 @@ agentic-install-skills-mcps --skill-profile default --yes
 
 In flag-driven runs, every explicit `--skill` name must match the selected packs' rosters. A partially invalid selection fails before any installation. Custom packs without a roster delegate name validation to the native skills CLI. When managed destinations already exist, the installer resolves whole packs and wildcards in a temporary project first. This can fetch a remote pack twice. If discovery fails, the installer skips that pack and reports failure. With `--skills-dir`, a pack without a roster needs explicit `--skill` names. Explicit `--skill` or `--skills-dir` selections that resolve to no packages also fail. An intentionally empty interactive selection remains a successful no-op.
 
-The skills picker lists one row per skill under its pack heading, plus an `All of <pack>` row that takes the whole roster. The `default` profile pre-checks the pack rows; `--skill NAME` pre-checks those skill rows instead. A manifest `skills` entry is either a name or `{"name": ..., "description": ...}`; the description shows under the list while that row is highlighted. `--mcp` installs a single MCP server (`codebase-memory-mcp`, or `agentmemory`, which only Hermes uses and whose picker row starts unchecked); `--all-mcps` installs both. `--agent-rules` installs the optional [agent rules](#agent-rules).
+The skills picker lists one row per skill under its pack heading, plus an `All of <pack>` row that takes the whole roster. The `default` profile pre-checks the pack rows; `--skill NAME` pre-checks those skill rows instead. A manifest `skills` entry is either a name or `{"name": ..., "description": ...}`; the description shows under the list while that row is highlighted. `--mcp` installs a single MCP server (`codebase-memory-mcp`, or `agentmemory`, which only Hermes uses); `--all-mcps` installs both. Both are opt-in, so their picker rows start unchecked. `--agent-rules` installs the optional [agent rules](#agent-rules).
 
 [Decisions §6](DECISIONS_AI_TOOLING.md#6-skills) owns routing, invocation, review scope and Hermes limitations. Complete Matt/pstack packages are vendored; their `UPSTREAM.md` files record sources and adaptations.
 
@@ -319,7 +319,7 @@ Exit **0** means no new warnings, **1** means there are warnings to read, and **
 
 - The configurator validates existing managed MCP definitions and OMP settings but does not repair them; drift returns exit 1. Correct reported fields manually. Existing OMP settings YAML stays untouched; fresh settings are generated from the same contract the doctor checks.
 - Configuration writes preserve symlinks and atomically update their resolved target, keeping a `.agentic-env.bak` beside that target. Dangling or looping links are refused. Hermes YAML writes may drop comments and formatting. The configurator fails on Hermes drift; doctor only warns.
-- OMP keeps `node_repl` disabled and registers none of `agentmemory`, `lean-ctx` and `codebase-memory-mcp`: the configurator removes their entries from both OMP roots and keeps the names in `disabledServers`. To use the code graph in one project, add it to that project's `.omp/mcp.json` under another name, for example `{"mcpServers": {"code-graph": {"command": "codebase-memory-mcp"}}}`. The configurator seeds missing OMP settings only when the required checkout hooks exist. See [the contract](DECISIONS_AI_TOOLING.md).
+- OMP keeps `node_repl` disabled and registers none of `agentmemory`, `lean-ctx` and `codebase-memory-mcp`: the configurator removes their entries from both OMP roots and keeps the names in `disabledServers`. To use the code graph in one project, see [Opt-in code graph](#opt-in-code-graph). The configurator seeds missing OMP settings only when the required checkout hooks exist. See [the contract](DECISIONS_AI_TOOLING.md).
 - Reviewed versions in [stack metadata](agentic_env/stack_metadata.py) are floors. Install/update fetch the latest floating components and reject versions below the floor. Claude uses its `latest` channel.
 - OMP downloads are streamed, checksum-verified and version-checked before replacement. Installation fails if `omp` on `PATH` does not identify the installed file, even when another executable meets the version floor; a symlink to the installed file is accepted. Put `${PI_INSTALL_DIR:-$HOME/.local/bin}` first on `PATH` and rerun. The verified download remains installed; any shadowing executable is left untouched.
 - Hermes (its release and its installer script) and the `codebase-memory-mcp` archives stay at reviewed identities; remote scripts stay checksum-pinned.
@@ -328,16 +328,23 @@ Exit **0** means no new warnings, **1** means there are warnings to read, and **
 
 ### Opt-in Hermes
 
-The default install leaves out Hermes and `agentmemory`, the memory provider only Hermes uses. An existing Hermes install keeps working, but bootstrap no longer updates it or links new skills into it. To add Hermes, check its row in the `agentic-install-agents` picker, then run:
+The default install leaves out Hermes and `agentmemory`, the memory provider only Hermes uses. An existing Hermes install keeps working, but bootstrap no longer updates it or links new skills into it. To add Hermes, check its row in the `agentic-install-agents` picker, then run the commands below. `--all-mcps` installs both servers Hermes gets wired to.
 
 ```bash
-agentic-install-skills-mcps --mcp agentmemory --yes
+agentic-install-skills-mcps --all-mcps --yes
 agentic-install-skills-mcps --skill-profile default --skill-agent hermes,claude,codex --yes
 hermes config set memory.provider agentmemory
 agentic-configure-agent-mcps --yes --agent hermes
 ```
 
 Check the wiring with `hermes mcp list` and `hermes mcp test <server>`. Expected definitions are in [the configurator](agentic_env/configure_agent_mcps.py).
+
+### Opt-in code graph
+
+The default install leaves out `codebase-memory-mcp`, a binary of about 270 MB. An installed copy keeps working, but bootstrap no longer updates it. To use it in one project:
+
+1. Install the binary: `agentic-install-skills-mcps --mcp codebase-memory-mcp --yes`.
+2. Add it to that project's `.omp/mcp.json` under another name, for example `{"mcpServers": {"code-graph": {"command": "codebase-memory-mcp"}}}`. OMP hides the original name.
 
 ## Development
 
@@ -370,7 +377,7 @@ Use `python3 -S -m unittest discover -s tests -p test_copy_skills.py -v` on macO
 
 ## Clean-platform acceptance
 
-Full-stack acceptance uses [the smoke script](docker-smoke-test.sh). [The isolation wrapper](clean-acceptance.sh) rejects root, the real HOME and nonempty fresh environments, clears inherited credentials/configuration, and uses checkout hooks. No provider credentials are required. Smoke verifies doctor wiring, that the default bootstrap leaves no Hermes or `agentmemory`, and the bootstrap-installed `default` profile's package content with `agentic-skill-drift --no-upstream --skill-profile default`; opt-in packs and Hermes are not installed there, and today's upstream revision need not match. Windows gets only the copier check under [Development](#development), not this provisioning contract.
+Full-stack acceptance uses [the smoke script](docker-smoke-test.sh). [The isolation wrapper](clean-acceptance.sh) rejects root, the real HOME and nonempty fresh environments, clears inherited credentials/configuration, and uses checkout hooks. No provider credentials are required. Smoke verifies doctor wiring, that the default bootstrap leaves no Hermes, `agentmemory` or `codebase-memory-mcp`, and the bootstrap-installed `default` profile's package content with `agentic-skill-drift --no-upstream --skill-profile default`; opt-in packs and tools are not installed there, and today's upstream revision need not match. Windows gets only the copier check under [Development](#development), not this provisioning contract.
 
 Smoke checks both Python-module entry points and installed command callability. Checks-only skips installation and bootstrap, not these checks.
 
@@ -471,7 +478,7 @@ execution environments. Only these artifact stores persist:
 | `uv` | uv's package, source and build cache | `UV_TOOL_DIR` and virtual environments stay in acceptance HOME |
 | `python-downloads` | uv's managed-Python archives (`UV_PYTHON_CACHE_DIR`) | `UV_PYTHON_INSTALL_DIR` stays in acceptance HOME; archives are extracted again |
 | `npm/_cacache` | npm's content-addressed HTTP/package cache | HOME-local npm cache symlinks only `_cacache`; `_npx`, `_logs`, `_tuf` and prefixes stay disposable |
-| `artifacts` | OMP binaries by resolved release URL/checksum, pinned codebase-memory archives, commit-pinned Hermes installer when selected | Copies/extraction/execution and existing version-floor checks run again |
+| `artifacts` | OMP binaries by resolved release URL/checksum; pinned codebase-memory archives and the commit-pinned Hermes installer when selected | Copies/extraction/execution and existing version-floor checks run again |
 
 Direct artifacts use per-URL/checksum file locks, streaming SHA256 checks and
 atomic publication. Hits are checksum-checked again; corrupt entries are

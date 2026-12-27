@@ -20,7 +20,7 @@ from functools import partial
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from agentic_env import configure_agent_mcps, install_skills_mcps, skill_drift, skill_lock
+from agentic_env import common, configure_agent_mcps, install_skills_mcps, skill_drift, skill_lock
 from agentic_env.stack_metadata import SKILLS_CLI_PACKAGE, STACK_VERSION_FLOORS
 
 
@@ -343,9 +343,10 @@ class InstallSkillsMcpsTests(unittest.TestCase):
             [
                 (b"Select skills to install", b"\r"),
                 (b"Install skills where?", b"\r"),
-                # Hermes and agentmemory start unchecked, so the first `a` selects all rows.
+                # Hermes starts unchecked, so the first `a` selects all rows.
                 (b"Install skills for which agents?", b"aa\r"),
-                (b"Select MCP tooling", b"aa\r"),
+                # Both MCP rows start unchecked: accepting the defaults installs nothing.
+                (b"Select MCP tooling", b"\r"),
                 (b"recommended agent rules", b"n\r"),
             ],
             argv=["--skill", "tdd"],
@@ -758,6 +759,7 @@ class ConvergeTests(unittest.TestCase):
             patch.object(configure_agent_mcps, "OMP_SKILL_ROOTS", self.omp_roots),
             # No global skills binary: nothing to self-update.
             patch.object(install_skills_mcps, "cmd_exists", lambda name: name != "skills"),
+            patch.object(install_skills_mcps, "_skills_cli", return_value=["skills"]),
         ):
             active.start()
             self.addCleanup(active.stop)
@@ -837,18 +839,28 @@ class ConvergeTests(unittest.TestCase):
         status, selection = self.converge(prompt=True)
         self.assertEqual((status, selection), (0, {"local": ["tdd", "grilling"]}))
 
-    def test_declined_names_stay_dismissed_if_earlier_pack_failure_prevents_an_accept(self) -> None:
+    def test_every_pack_is_tried_and_a_failed_accept_is_offered_again(self) -> None:
         self.write_lock({"tdd": {"source": "anything"}})
+        common.failed_steps.clear()
         with (
             patch.object(install_skills_mcps, "choose", return_value=["remote/caveman"]),
             patch.object(install_skills_mcps, "_install_skill_package", return_value=False) as install,
         ):
             self.assertEqual(install_skills_mcps._converge(self.manifest, self.plan(), prompt=True), 1)
-        install.assert_called_once_with(self.manifest.source("local"), ["tdd"], ("claude",))
+        self.assertEqual([call.args[1] for call in install.call_args_list], [["tdd"], ["caveman"]])
+        self.assertEqual(common.failed_steps, ["local skills", "remote skills"])
         self.assertEqual(skill_lock.load_lock().offered, {"grilling"})
         self.assertEqual(
             self.converge(prompt=True, picked=["remote/caveman"]), (0, {"local": ["tdd"], "remote": ["caveman"]})
         )
+
+    def test_an_unusable_skills_cli_stops_before_any_pack(self) -> None:
+        with (
+            patch.object(install_skills_mcps, "_skills_cli", return_value=None),
+            patch.object(install_skills_mcps, "_install_skill_package") as install,
+        ):
+            self.assertEqual(install_skills_mcps._converge(self.manifest, self.plan(), prompt=False), 1)
+        install.assert_not_called()
 
     def test_new_host_takes_the_profile_and_records_no_offer_without_a_prompt(self) -> None:
         status, selection = self.converge(prompt=False)
@@ -1209,11 +1221,12 @@ def _run_in_pty(
         os.execv(sys.executable, [sys.executable, "-c", code, *(argv or [])])
 
     output = b""
+    seen = 0  # Later steps must not match text that an earlier one already answered.
 
     def read_until(expect: bytes | None) -> None:
-        nonlocal output
+        nonlocal output, seen
         deadline = os.times().elapsed + timeout
-        while expect is None or expect not in output:
+        while expect is None or expect not in output[seen:]:
             ready, _, _ = select.select([fd], [], [], max(0.0, deadline - os.times().elapsed))
             if not ready:
                 raise AssertionError(f"timed out waiting for {expect!r}\n{output.decode('utf-8', 'replace')}")
@@ -1226,6 +1239,7 @@ def _run_in_pty(
                     return
                 raise AssertionError(f"child exited before {expect!r}\n{output.decode('utf-8', 'replace')}")
             output += chunk
+        seen = output.index(expect, seen) + len(expect)
 
     try:
         for expect, send in steps:

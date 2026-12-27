@@ -34,6 +34,7 @@ from .common import (
     set_verbose,
     skip,
     split_csv,
+    step,
     warn,
     write_atomic_text,
 )
@@ -763,7 +764,9 @@ def _install_skills(
     non_interactive: bool = True,
 ) -> bool:
     if isinstance(destination, Path):
-        return _install_skill_directory(manifest, selection, destination, non_interactive=non_interactive)
+        return step(
+            "skill packs", _install_skill_directory(manifest, selection, destination, non_interactive=non_interactive)
+        )
     try:
         with skill_lock.managed_writes():
             lock = skill_lock.load_lock()
@@ -771,20 +774,22 @@ def _install_skills(
             return (not batches or _install_native_skills(manifest, batches)) and complete
     except (OSError, RuntimeError, skill_lock.InvalidLock) as exc:
         warn(f"Managed skill installation refused: {exc}")
-        return False
+        return step("skill packs", False)
 
 
 def _install_native_skills(manifest: SkillManifest, batches: list[_NativeBatch]) -> bool:
-    """Invoke the native writer after destination preflight, under the managed lock."""
-    if not cmd_exists("skills") and not cmd_exists("npm"):
-        warn("skills CLI requires npm or a global skills binary")
-        return False
+    """Try every batch after destination preflight, under the managed lock."""
+    # Without a usable CLI every pack fails, each after its own slow npx check.
+    if _skills_cli() is None:
+        return step("skills CLI", False)
 
+    ok_all = True
     for name, source, skills, destination in batches:
-        if not _install_skill_package(source, skills, destination):
-            warn(f"{manifest.packs[name].label}: installation failed")
-            return False
-    return True
+        label = manifest.packs[name].label
+        if not step(label, _install_skill_package(source, skills, destination)):
+            warn(f"{label}: installation failed")
+            ok_all = False
+    return ok_all
 
 
 def _install_skill_directory(
@@ -1197,7 +1202,7 @@ def _resolve_native_batches(
     """Discover wildcard selections and split the resulting installs by safe target."""
     if selection and not agents:
         warn("No target agents selected for skill installation")
-        return [], False
+        return [], step("skill packs", False)
     if not selection or not any(root.exists() for root in _managed_roots(agents)):
         return [(pack, manifest.source(pack), names, agents) for pack, names in selection.items()], True
     batches: list[_NativeBatch] = []
@@ -1209,7 +1214,7 @@ def _resolve_native_batches(
             discovered = _discover_skills(source, names)
             if discovered is None:
                 warn(f"{pack}: could not determine safe skill names. Skipped this pack.")
-                complete = False
+                complete = step(manifest.packs[pack].label, False)
                 continue
             source, names = discovered
         # Discovery returns exact native names, not selectors that may match aliases.
@@ -1220,8 +1225,11 @@ def _resolve_native_batches(
             blocked = collisions.get(key(name), set())
             targets = tuple(agent for agent in agents if agent not in blocked)
             if not targets:
-                warn(f"{name}: skipped because every selected target keeps an existing skill")
-                complete = False
+                warn(
+                    f"{name}: skipped because every selected target keeps an existing skill. "
+                    "To reinstall it, move the kept paths above to a backup and run again on a terminal"
+                )
+                complete = step(f"skill {name}", False)
                 continue
             by_target.setdefault(targets, []).append(name)
         batches.extend((pack, source, names, targets) for targets, names in by_target.items())
@@ -1293,7 +1301,7 @@ def _prune_dropped(manifest: SkillManifest, lock: skill_lock.SkillLock) -> tuple
             shutil.rmtree(folder)
         except OSError as exc:
             warn(f"{name}: could not remove the obsolete installation: {exc}")
-            ok_all = False
+            ok_all = step(f"skill {name}", False)
             continue
         removed.append(name)
         ok(f"{name}: removed unchanged skill that left the roster")
@@ -1318,7 +1326,7 @@ def _converge_skills(manifest: SkillManifest, plan: SkillInstallPlan, prompt: bo
         skip(f"Not offered with --yes or without a terminal: {', '.join(offer)}")
 
     # Use the updated CLI for both discovery and installation, after the picker closes.
-    updated = _update_skills_cli()
+    updated = step("skills CLI update", _update_skills_cli())
     # A failed update still allows safe installs. Both native calls require a floor-checked CLI.
     batches, complete = _resolve_native_batches(manifest, selection, plan.destination, lock)
     ok_all = updated and complete
@@ -1335,7 +1343,7 @@ def _converge_skills(manifest: SkillManifest, plan: SkillInstallPlan, prompt: bo
     ok_all = pruned and ok_all
     shown = [name for name in offer if name not in accepted or name in lock.skills] if prompt else []
     if removed or shown:
-        ok_all = lock.record_changes(removed=removed, offered=shown) and ok_all
+        ok_all = step("skills lock", lock.record_changes(removed=removed, offered=shown)) and ok_all
     return ok_all
 
 
@@ -1346,15 +1354,16 @@ def _converge(manifest: SkillManifest, plan: SkillInstallPlan, prompt: bool) -> 
             ok_all = _converge_skills(manifest, plan, prompt)
     except (OSError, RuntimeError, skill_lock.InvalidLock) as exc:
         warn(f"Managed skill convergence refused: {exc}")
+        step("skill packs", False)
         return 1
 
     if plan.do_codebase:
         # Pinned: reinstalls only below the reviewed version.
-        ok_all = _install_codebase_memory(True, True) and ok_all
+        ok_all = step("codebase-memory-mcp", _install_codebase_memory(True, True)) and ok_all
     if plan.do_agentmemory:
-        ok_all = _install_agentmemory(True, update=True) and ok_all
+        ok_all = step("agentmemory", _install_agentmemory(True, update=True)) and ok_all
     if plan.do_agent_rules:
-        ok_all = _install_agent_rules() and ok_all
+        ok_all = step("agent rules", _install_agent_rules()) and ok_all
     return 0 if ok_all else 1
 
 
@@ -1474,11 +1483,8 @@ def main(argv: list[str] | None = None) -> int:
                 skill_selection = {}
 
         if not isinstance(destination, Path):
-            # agentmemory serves only Hermes, so its row starts unchecked like Hermes.
-            selected_mcps = choose(
-                "Select MCP tooling",
-                [Option(name, label, name != "agentmemory") for name, label in _MCP_LABELS.items()],
-            )
+            # Both servers are opt-in, so their rows start unchecked.
+            selected_mcps = choose("Select MCP tooling", [Option(name, label) for name, label in _MCP_LABELS.items()])
             do_codebase = "codebase-memory-mcp" in selected_mcps
             do_agentmemory = "agentmemory" in selected_mcps
             question = f"Install the recommended agent rules to {AGENT_RULES_PATH}"
@@ -1508,17 +1514,17 @@ def main(argv: list[str] | None = None) -> int:
 
     if do_codebase:
         with_ui = ask("Install codebase-memory-mcp with UI", default=True, non_interactive=non_interactive)
-        ok_all = _install_codebase_memory(with_ui, non_interactive) and ok_all
+        ok_all = step("codebase-memory-mcp", _install_codebase_memory(with_ui, non_interactive)) and ok_all
     else:
         skip("codebase-memory-mcp: skipped")
 
     if do_agentmemory:
-        ok_all = _install_agentmemory(non_interactive) and ok_all
+        ok_all = step("agentmemory", _install_agentmemory(non_interactive)) and ok_all
     else:
         skip("agentmemory: skipped")
 
     if do_agent_rules:
-        ok_all = _install_agent_rules() and ok_all
+        ok_all = step("agent rules", _install_agent_rules()) and ok_all
     else:
         skip("agent rules: skipped")
 

@@ -1,9 +1,10 @@
 """Read-only diagnosis of the agent stack against the wiring contract.
 
 Mandatory checks cover the OMP-primary layer (DECISIONS_AI_TOOLING.md "Live
-wiring"): any failure exits 1 and names the corrective command. Hermes (the
-other supported agent) only warns; Claude Code and Codex are installed agents
-(CLI + skills, no managed config) and get a binary check only. Binary checks
+wiring"): any failure exits 1 and names the corrective command. Claude Code and
+Codex are installed agents (CLI + skills, no managed config) and get a binary
+check that only warns. Hermes and its agentmemory provider are opt-in: they are
+checked, as warnings, only when Hermes is on PATH. Binary checks
 are floors: at or above STACK_VERSION_FLOORS passes, below fails.
 Nothing is written.
 """
@@ -24,12 +25,15 @@ from . import install_skills_mcps
 from .common import cmd_exists, cmd_version_at_least, console, load_json_object
 from .stack_metadata import STACK_VERSION_FLOORS
 
-SECONDARY_AGENTS = ("hermes", "claude", "codex", "agentmemory")
+SECONDARY_AGENTS = ("claude", "codex")
 
 FIX_CONFIGURE = "agentic-configure-agent-mcps --yes"
 FIX_BOOTSTRAP = "agentic-bootstrap"
 FIX_CODEBASE_MEMORY = "agentic-install-skills-mcps --mcp codebase-memory-mcp --yes"
 FIX_AGENT_RULES = "agentic-install-skills-mcps --agent-rules --yes"
+FIX_HERMES = "agentic-install-agents, then check the Hermes row"
+FIX_HERMES_WIRING = "agentic-configure-agent-mcps --yes --agent hermes"
+FIX_AGENTMEMORY = "agentic-install-skills-mcps --mcp agentmemory --yes"
 
 # Prose that re-routes native reads through an MCP; forbidden anywhere OMP
 # loads MCP definitions from (ADR-0009).
@@ -237,7 +241,7 @@ def _check_skills() -> list[Check]:
 def _check_hermes() -> list[Check]:
     path = cfg.HERMES_CONFIG_PATH
     if not path.exists():
-        return [Check("~/.hermes/config.yaml present", False, "missing", FIX_CONFIGURE, mandatory=False)]
+        return [Check("~/.hermes/config.yaml present", False, "missing", FIX_HERMES_WIRING, mandatory=False)]
     label = _short(path)
     data = cfg.load_yaml_object(path)
     if data is None:
@@ -264,7 +268,7 @@ def _check_hermes() -> list[Check]:
                     f"hermes {entry}",
                     not drift,
                     drift or "configured",
-                    f"fix {entry} in {label} by hand" if present and drift else FIX_CONFIGURE,
+                    f"fix {entry} in {label} by hand" if present and drift else FIX_HERMES_WIRING,
                     mandatory=False,
                 )
             )
@@ -291,7 +295,7 @@ def _check_hermes() -> list[Check]:
                 "hermes memory.provider",
                 provider == want,
                 want if provider == want else f"{provider!r}; expected {want!r}",
-                FIX_CONFIGURE if provider is None else f"fix memory.provider in {label} by hand",
+                FIX_HERMES_WIRING if provider is None else f"fix memory.provider in {label} by hand",
                 mandatory=False,
             )
         )
@@ -311,7 +315,7 @@ def _check_hermes() -> list[Check]:
             "hermes skill descriptors",
             not missing,
             ", ".join(missing) if missing else "present",
-            FIX_CONFIGURE,
+            FIX_HERMES_WIRING,
             mandatory=False,
         )
     )
@@ -329,7 +333,10 @@ def run_checks() -> list[Check]:
     checks.extend(_check_agent_rules())
     checks.extend(_check_skills())
     checks.extend(_check_binary(name, fix=FIX_BOOTSTRAP, mandatory=False) for name in SECONDARY_AGENTS)
-    checks.extend(_check_hermes())
+    if cmd_exists("hermes"):
+        checks.append(_check_binary("hermes", fix=FIX_HERMES, mandatory=False))
+        checks.append(_check_binary("agentmemory", fix=FIX_AGENTMEMORY, mandatory=False))
+        checks.extend(_check_hermes())
     return checks
 
 

@@ -400,10 +400,20 @@ memory:
         with tempfile.TemporaryDirectory() as temp_dir:
             host = _Host(Path(temp_dir))
             host.hermes_config.unlink()
-            code, output = _run(host, missing_commands=("hermes", "codex"))
+            code, output = _run(host, missing_commands=("agentmemory", "codex"))
         self.assertEqual(code, 0)
-        self.assertIn("TODO secondary", output)
-        self.assertIn("hermes on PATH", output)
+        self.assertIn("TODO secondary: codex on PATH", output)
+        self.assertIn("TODO secondary: agentmemory on PATH", output)
+        self.assertIn(stack_doctor.FIX_HERMES_WIRING, " ".join(output.split()))
+
+    def test_host_without_hermes_gets_no_hermes_findings(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            host = _Host(Path(temp_dir))
+            host.hermes_config.unlink()
+            code, output = _run(host, missing_commands=("hermes", "agentmemory"))
+        self.assertEqual(code, 0)
+        self.assertIn("(0 secondary warning(s))", output)
+        self.assertNotIn("hermes", output)
 
 
 if __name__ == "__main__":

@@ -15,12 +15,17 @@ from typing import Final, Literal
 
 from . import configure_agent_mcps, install_agents, install_skills_mcps, stack_doctor
 from .common import interactive, ok, set_verbose, skip, split_csv, warn
-from .stack_metadata import CONFIGURE_AGENT_CHOICES, SKILL_AGENT_LOOKUP, SKILL_AGENTS
+from .stack_metadata import (
+    CONFIGURE_AGENT_CHOICES,
+    DEFAULT_CONFIGURE_AGENTS,
+    DEFAULT_SKILL_AGENTS,
+    SKILL_AGENT_LOOKUP,
+    SKILL_AGENTS,
+)
 
 _DEFAULT_SKILL_PROFILE = "default"
 _DEFAULT_CONFIG_SERVERS: Final[tuple[str, ...]] = tuple(configure_agent_mcps.MCP_SERVERS.keys())
-_DEFAULT_CONFIG_AGENTS: Final[tuple[str, ...]] = CONFIGURE_AGENT_CHOICES
-_DEFAULT_SKILL_AGENTS: Final[tuple[str, ...]] = tuple(agent for agent, _, _ in SKILL_AGENTS)
+_SKILL_AGENT_CHOICES: Final[tuple[str, ...]] = tuple(agent for agent, _, _ in SKILL_AGENTS)
 _PHASE_NAMES: Final[tuple[str, ...]] = ("install-agents", "install-skills", "configure", "doctor")
 
 
@@ -52,8 +57,8 @@ def _parse(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
             "Install or update the agent CLIs, skills and MCP tooling, wire them, then run\n"
-            "the doctor. A new host gets every CLI and the --skill-profile packs; an\n"
-            "existing host gets the latest CLIs, refreshes the roster skills it has, is\n"
+            "the doctor. A new host gets OMP, Codex, Claude Code and the --skill-profile packs;\n"
+            "an existing host gets the latest CLIs, refreshes the roster skills it has, is\n"
             "offered each missing roster skill until declined or installed, and loses\n"
             "dropped skills nobody edited. Update this package first: git pull && uv tool install --force ."
         )
@@ -79,16 +84,16 @@ def _parse(argv: list[str] | None = None) -> argparse.Namespace:
         "--agent",
         action="append",
         help=(
-            "Agent(s) to configure with MCP entries. Repeat or comma-separate. "
-            f"Defaults to: {', '.join(_DEFAULT_CONFIG_AGENTS)}."
+            f"Agent(s) to configure with MCP entries ({', '.join(CONFIGURE_AGENT_CHOICES)}). "
+            f"Repeat or comma-separate. Defaults to: {', '.join(DEFAULT_CONFIGURE_AGENTS)}."
         ),
     )
     parser.add_argument(
         "--skill-agent",
         action="append",
         help=(
-            "Target agent name(s) for skill installation. Repeat or comma-separate. "
-            f"Defaults to all ({', '.join(_DEFAULT_SKILL_AGENTS)})."
+            f"Target agent name(s) for skill installation ({', '.join(_SKILL_AGENT_CHOICES)}). "
+            f"Repeat or comma-separate. Defaults to: {', '.join(DEFAULT_SKILL_AGENTS)}."
         ),
     )
     parser.add_argument(
@@ -102,7 +107,7 @@ def _parse(argv: list[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help=(
             "Let the two install phases prompt with their checkbox pickers instead of "
-            "installing every CLI and converging the skills."
+            "installing the default CLIs and converging the skills."
         ),
     )
     mode.add_argument("--yes", action="store_true", help="Never prompt: roster skills this host lacks are not offered.")
@@ -120,13 +125,14 @@ def _parse(argv: list[str] | None = None) -> argparse.Namespace:
 def _normalize_values(
     values: list[str] | None,
     *,
-    allowed: tuple[str, ...] | list[str],
+    allowed: tuple[str, ...],
+    default: tuple[str, ...],
     label: str,
     lookup: Mapping[str, str] | None = None,
 ) -> list[str] | None:
     selected = split_csv(values)
     if not selected:
-        return list(allowed)
+        return list(default)
 
     canonical_lookup = lookup if lookup is not None else {name.lower(): name for name in allowed}
     out: list[str] = []
@@ -148,16 +154,24 @@ def _normalize_values(
 
 
 def _bootstrap_plan(args: argparse.Namespace) -> list[BootstrapPhase] | None:
-    config_servers = _normalize_values(args.server, allowed=_DEFAULT_CONFIG_SERVERS, label="server")
+    config_servers = _normalize_values(
+        args.server, allowed=_DEFAULT_CONFIG_SERVERS, default=_DEFAULT_CONFIG_SERVERS, label="server"
+    )
     if config_servers is None:
         return None
 
-    config_agents = _normalize_values(args.agent, allowed=_DEFAULT_CONFIG_AGENTS, label="agent")
+    config_agents = _normalize_values(
+        args.agent, allowed=CONFIGURE_AGENT_CHOICES, default=DEFAULT_CONFIGURE_AGENTS, label="agent"
+    )
     if config_agents is None:
         return None
 
     skill_agents = _normalize_values(
-        args.skill_agent, allowed=_DEFAULT_SKILL_AGENTS, label="skill agent", lookup=SKILL_AGENT_LOOKUP
+        args.skill_agent,
+        allowed=_SKILL_AGENT_CHOICES,
+        default=DEFAULT_SKILL_AGENTS,
+        label="skill agent",
+        lookup=SKILL_AGENT_LOOKUP,
     )
     if skill_agents is None:
         return None
@@ -173,7 +187,9 @@ def _bootstrap_plan(args: argparse.Namespace) -> list[BootstrapPhase] | None:
             if manifest is None or manifest.profile(args.skill_profile) is None:
                 return None
         install_args = ["--all", "--update", "--yes"]
-        skill_args = ["--converge", "--all-mcps", "--agent-rules", "--skill-profile", args.skill_profile]
+        # agentmemory serves only Hermes, so it is opt-in with it.
+        skill_args = ["--converge", "--mcp", "codebase-memory-mcp", "--agent-rules"]
+        skill_args.extend(["--skill-profile", args.skill_profile])
         if args.yes:
             skill_args.append("--yes")
         for skill_agent in skill_agents:

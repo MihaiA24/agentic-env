@@ -16,7 +16,7 @@ printf 'Run: %s\nRevision: %s\nHOME: %s\n' \
 for prerequisite in uv python3 node npm npx curl git bash tar gzip xz unzip ps make cc c++; do
   command -v "$prerequisite" || { echo "Missing prerequisite: $prerequisite" >&2; exit 1; }
 done
-# Keep the prerequisite interpreter: Hermes installs a managed Python 3.11 that uv prefers.
+# Use the checked interpreter throughout: uv may prefer a managed Python.
 _python="$(command -v python3)"
 "$_python" -c 'import sys; assert sys.version_info >= (3, 12), "Python 3.12+ required"; print(sys.version)'
 node -e 'if (Number(process.versions.node.split(".")[0]) < 20) throw new Error("Node.js 20+ required"); console.log(process.version)'
@@ -51,32 +51,11 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# Hermes-side wiring is secondary (doctor only warns); the smoke still pins it.
 cat >"$_python_script" <<'PY'
-from pathlib import Path
 import subprocess
 
-from agentic_env.configure_agent_mcps import (
-    HERMES_SKILL_ROOT, MCP_SERVERS, SKILLS, load_yaml_object, validate_hermes_config,
-)
 from agentic_env.common import version_at_least
 from agentic_env.stack_metadata import SKILLS_CLI_PACKAGE, STACK_VERSION_FLOORS
-
-config_path = Path.home() / ".hermes" / "config.yaml"
-config = load_yaml_object(config_path)
-assert config, "~/.hermes/config.yaml must be a non-empty mapping"
-
-required_servers = [
-    MCP_SERVERS[name] for name in ("codebase-memory-mcp", "agentmemory")
-]
-assert validate_hermes_config(
-    config, required_servers, required_provider="agentmemory"
-), "~/.hermes/config.yaml has invalid Hermes MCP wiring"
-
-for name in SKILLS:
-    descriptor = HERMES_SKILL_ROOT / name / "SKILL.md"
-    assert descriptor.is_file(), f"Missing Hermes skill descriptor: {descriptor}"
-print("Hermes MCP wiring and matching skill descriptors verified")
 
 version = subprocess.check_output(
     ["npx", "--yes", SKILLS_CLI_PACKAGE, "--version"], text=True,
@@ -93,6 +72,17 @@ if [ "$SKIP_INSTALL" != "1" ]; then
   run_cmd "uv tool install --force --python \"$_python\" ."
   echo "[3/5] Running one-shot bootstrap"
   run_cmd "agentic-bootstrap"
+  # Hermes and agentmemory are opt-in, so the default bootstrap leaves no trace of them.
+  for command in hermes agentmemory; do
+    if command -v "$command" >/dev/null 2>&1; then
+      echo "Default bootstrap installed the opt-in $command" >&2
+      exit 1
+    fi
+  done
+  if [ -e "$HOME/.hermes" ]; then
+    echo "Default bootstrap created $HOME/.hermes" >&2
+    exit 1
+  fi
 fi
 
 echo "[4/5] Verifying package module entry points and installed binaries"
@@ -121,16 +111,16 @@ require_command() {
 
 for command in agentic-bootstrap agentic-install-agents agentic-install-skills-mcps \
   agentic-configure-agent-mcps agentic-stack-doctor \
-  agentic-skill-drift hermes omp codex claude codebase-memory-mcp agentmemory; do
+  agentic-skill-drift omp codex claude codebase-memory-mcp; do
   require_command "$command"
 done
 
-for command in hermes omp codex claude codebase-memory-mcp agentmemory; do
+for command in omp codex claude codebase-memory-mcp; do
   echo "Version evidence: $command"
   "$command" --version
 done
 
-echo "[5/5] Verifying stack wiring (agentic-stack-doctor) and Hermes artifacts"
+echo "[5/5] Verifying stack wiring (agentic-stack-doctor) and installed skills"
 run_cmd "agentic-stack-doctor"
 run_cmd "agentic-skill-drift --no-upstream --skill-profile default"
 run_cmd "uv run --frozen --python \"$_python\" python \"$_python_script\""

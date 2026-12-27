@@ -39,12 +39,11 @@ class BootstrapTests(unittest.TestCase):
         skills_main.assert_called_once_with(
             [
                 "--converge",
-                "--all-mcps",
+                "--mcp",
+                "codebase-memory-mcp",
                 "--agent-rules",
                 "--skill-profile",
                 "default",
-                "--skill-agent",
-                "hermes",
                 "--skill-agent",
                 "claude",
                 "--skill-agent",
@@ -52,18 +51,18 @@ class BootstrapTests(unittest.TestCase):
             ]
         )
         configure_main.assert_called_once_with(
-            [
-                "--yes",
-                "--server",
-                "codebase-memory-mcp",
-                "--server",
-                "agentmemory",
-                "--agent",
-                "hermes",
-                "--agent",
-                "omp",
-            ]
+            ["--yes", "--server", "codebase-memory-mcp", "--server", "agentmemory", "--agent", "omp"]
         )
+
+    def test_hermes_is_configured_only_when_named(self) -> None:
+        plan = bootstrap._bootstrap_plan(
+            bootstrap._parse(["--agent", "hermes,omp", "--skill-agent", "hermes,claude,codex"])
+        )
+        assert plan is not None
+        self.assertEqual(
+            plan[1].argv[-6:], ["--skill-agent", "hermes", "--skill-agent", "claude", "--skill-agent", "codex"]
+        )
+        self.assertEqual(plan[2].argv[-4:], ["--agent", "hermes", "--agent", "omp"])
 
     def test_bootstrap_yes_stops_the_skills_phase_from_offering(self) -> None:
         default = bootstrap._bootstrap_plan(bootstrap._parse([]))

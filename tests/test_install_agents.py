@@ -423,7 +423,7 @@ class UpdateTests(unittest.TestCase):
 
 class InstallAgentsTests(unittest.TestCase):
     def test_failure_does_not_stop_remaining_installers(self) -> None:
-        agents = ("hermes", "omp", "codex", "claude")
+        agents = ("omp", "codex", "claude")
 
         def install(
             _non_interactive: bool, *, agent: str, failed: str | None, attempted: list[str], **_kwargs: object
@@ -439,6 +439,17 @@ class InstallAgentsTests(unittest.TestCase):
                     patches.enter_context(patch.object(install_agents, f"_install_{agent}", replacement))
                 self.assertEqual(install_agents.main(["--all", "--yes"]), int(failed is not None))
                 self.assertEqual(attempted, list(agents))
+
+    @patch.object(install_agents, "interactive", return_value=True)
+    @patch.object(install_agents, "_install_hermes", return_value=True)
+    @patch.object(install_agents, "choose", return_value=["hermes"])
+    def test_hermes_installs_only_from_its_unchecked_picker_row(
+        self, choose: MagicMock, hermes: MagicMock, _interactive: MagicMock
+    ) -> None:
+        self.assertEqual(install_agents.main([]), 0)
+        hermes.assert_called_once()
+        rows = choose.call_args.args[1]
+        self.assertEqual([row.value for row in rows if row.checked], ["omp", "codex", "claude"])
 
 
 class DesktopClientTests(unittest.TestCase):

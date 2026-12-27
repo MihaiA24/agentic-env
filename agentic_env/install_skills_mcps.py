@@ -43,6 +43,7 @@ from .stack_metadata import (
     AGENTMEMORY_NPM_PACKAGE,
     CODEBASE_MEMORY_ARCHIVES,
     CODEBASE_MEMORY_RELEASE_BASE,
+    DEFAULT_SKILL_AGENTS,
     SKILL_AGENT_CLI_NAMES,
     SKILL_AGENT_LOOKUP,
     SKILL_AGENTS,
@@ -502,7 +503,7 @@ def _build_install_plan(args: argparse.Namespace, manifest: SkillManifest) -> Sk
     destination: SkillDestination = (
         args.skills_dir.expanduser().resolve()
         if args.skills_dir is not None
-        else selected_skill_agents.selected or _all_skill_agents()
+        else selected_skill_agents.selected or DEFAULT_SKILL_AGENTS
     )
     return SkillInstallPlan(
         skill_packs=tuple(selected_skill_packs),
@@ -559,7 +560,10 @@ def _pick_skill_destination() -> SkillDestination:
         raise SystemExit(130)
     if destination == "agents":
         return tuple(
-            choose("Install skills for which agents?", [Option(agent, label, True) for agent, _, label in SKILL_AGENTS])
+            choose(
+                "Install skills for which agents?",
+                [Option(agent, label, agent in DEFAULT_SKILL_AGENTS) for agent, _, label in SKILL_AGENTS],
+            )
         )
     path = questionary.path(
         "Skills directory (exact folder)",
@@ -1376,8 +1380,8 @@ def _parse(argv: list[str]) -> argparse.Namespace:
         "--skill-agent",
         action="append",
         help=(
-            "Install to specific agents (for example: hermes, claude, codex). "
-            "Repeat or use commas. Defaults to all configured targets."
+            f"Install to specific agents ({', '.join(_all_skill_agents())}). "
+            f"Repeat or use commas. Defaults to {', '.join(DEFAULT_SKILL_AGENTS)}."
         ),
     )
     parser.add_argument(
@@ -1470,8 +1474,10 @@ def main(argv: list[str] | None = None) -> int:
                 skill_selection = {}
 
         if not isinstance(destination, Path):
+            # agentmemory serves only Hermes, so its row starts unchecked like Hermes.
             selected_mcps = choose(
-                "Select MCP tooling", [Option(name, label, True) for name, label in _MCP_LABELS.items()]
+                "Select MCP tooling",
+                [Option(name, label, name != "agentmemory") for name, label in _MCP_LABELS.items()],
             )
             do_codebase = "codebase-memory-mcp" in selected_mcps
             do_agentmemory = "agentmemory" in selected_mcps

@@ -14,7 +14,7 @@ Add missing OMP/Hermes MCP definitions and optional matching descriptors, seed f
 
 - `agentic-configure-agent-mcps` or `uv run --frozen python -m agentic_env.configure_agent_mcps`.
 - `--agent omp`, `--agent hermes`, `--agent all`; `--server codebase-memory-mcp`, `--server agentmemory`, `--server all`. Flags are repeatable; unlike bootstrap, these selectors do not accept comma-separated values.
-- `--yes` chooses defaults without prompting; `--no-skills` skips adding and removing descriptors; `--dry-run` prints actions without writing; `--verbose` expands output; `--help` describes options. No agent binaries/MCP executables are installed by this command.
+- `--yes` chooses defaults without prompting: both servers, and OMP as the only agent. Hermes needs `--agent hermes`, `--agent all` or its unchecked picker row. `--no-skills` skips adding and removing descriptors; `--dry-run` prints actions without writing; `--verbose` expands output; `--help` describes options. No agent binaries/MCP executables are installed by this command.
 
 ## Driving it with the verifier CLI
 

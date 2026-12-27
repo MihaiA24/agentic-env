@@ -515,6 +515,24 @@ known_plugin_toolsets:
             self.assertEqual(nested.readlink(), root / "missing")
             self.assertEqual((dotfiles / "tdd" / "SKILL.md").read_bytes(), b"# tdd\n")
 
+    def test_default_agents_leave_hermes_untouched(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir).resolve()
+            hermes = root / "hermes"
+            with (
+                patch.object(configure_agent_mcps, "OMP_SKILL_ROOTS", (root / "omp",)),
+                patch.object(configure_agent_mcps, "CANONICAL_SKILL_ROOT", root / "store"),
+                patch.object(configure_agent_mcps, "OMP_MCP_PATHS", (root / "mcp.json",)),
+                patch.object(configure_agent_mcps, "OMP_AGENT_CONFIG_PATH", root / "config.yml"),
+                patch.object(configure_agent_mcps, "HERMES_CONFIG_PATH", hermes / "config.yaml"),
+                patch.object(configure_agent_mcps, "HERMES_SKILL_ROOT", hermes / "skills"),
+            ):
+                self.assertEqual(configure_agent_mcps.main(["--yes"]), 0)
+                self.assertTrue((root / "mcp.json").exists())
+                self.assertFalse(hermes.exists())
+                self.assertEqual(configure_agent_mcps.main(["--yes", "--agent", "all"]), 0)
+                self.assertTrue((hermes / "config.yaml").exists())
+
     def test_install_skills_omits_excluded_servers_on_omp(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir) / "skills"

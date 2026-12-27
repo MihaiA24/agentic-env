@@ -105,6 +105,8 @@ SKILL_AGENTS: Final[tuple[tuple[str, str, str], ...]] = (
     ("claude", "claude-code", "Claude Code"),
     ("codex", "codex", "Codex"),
 )
+# Hermes is opt-in: name it in a flag or check its picker row.
+DEFAULT_SKILL_AGENTS: Final[tuple[str, ...]] = ("claude", "codex")
 
 SKILL_AGENT_CLI_NAMES: Final[dict[str, str]] = {agent: cli_name for agent, cli_name, _ in SKILL_AGENTS}
 
@@ -160,3 +162,4 @@ SKILLS_INSTALL_REMOTE_CONTRACT: Final[dict[str, dict[str, str | bool]]] = {
 
 # Agents supported by configure-agent-mcps.
 CONFIGURE_AGENT_CHOICES: Final[tuple[str, ...]] = ("hermes", "omp")
+DEFAULT_CONFIGURE_AGENTS: Final[tuple[str, ...]] = ("omp",)

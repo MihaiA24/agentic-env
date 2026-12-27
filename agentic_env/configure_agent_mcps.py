@@ -28,7 +28,7 @@ from .common import (
     write_atomic_text,
 )
 from .skill_lock import CANONICAL_SKILL_ROOT
-from .stack_metadata import AGENTMEMORY_VERSION, CONFIGURE_AGENT_CHOICES
+from .stack_metadata import AGENTMEMORY_VERSION, CONFIGURE_AGENT_CHOICES, DEFAULT_CONFIGURE_AGENTS
 
 
 @dataclass(frozen=True)
@@ -111,7 +111,7 @@ def _parse(argv: list[str]) -> argparse.Namespace:
         "--agent",
         action="append",
         choices=(*AGENT_CHOICES, "all"),
-        help="Agent to configure; repeatable. Default: interactive checkbox, or all with --yes.",
+        help="Agent to configure; repeatable. Default: interactive checkbox, or omp with --yes.",
     )
     parser.add_argument("--yes", action="store_true", help="Select defaults without prompts")
     parser.add_argument("--no-skills", action="store_true", help="Do not add or remove global skill descriptors")
@@ -613,13 +613,15 @@ def warn_missing_commands(servers: list[McpServer]) -> None:
                 warn(f"{server.name}: required command '{command}' not found on PATH")
 
 
-def _select(flag_values: list[str] | None, choices: list[str], prompt: str, *, non_interactive: bool) -> list[str]:
-    """Flags win and `all` expands; otherwise prompt, or take everything with no terminal."""
+def _select(
+    flag_values: list[str] | None, choices: list[str], defaults: list[str], prompt: str, *, non_interactive: bool
+) -> list[str]:
+    """Flags win and `all` expands; otherwise prompt, or take the defaults with no terminal."""
     if flag_values is not None:
         return choices if "all" in flag_values else list(dict.fromkeys(flag_values))
     if non_interactive:
-        return choices
-    return choose(prompt, [Option(name, name, True) for name in choices])
+        return defaults
+    return choose(prompt, [Option(name, name, name in defaults) for name in choices])
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -627,8 +629,15 @@ def main(argv: list[str] | None = None) -> int:
     set_verbose(args.verbose)
     non_interactive = bool(args.yes) or not interactive()
 
-    server_names = _select(args.server, list(MCP_SERVERS), "Select MCP servers", non_interactive=non_interactive)
-    agents = _select(args.agent, list(AGENT_CHOICES), "Select agents", non_interactive=non_interactive)
+    all_servers = list(MCP_SERVERS)
+    server_names = _select(args.server, all_servers, all_servers, "Select MCP servers", non_interactive=non_interactive)
+    agents = _select(
+        args.agent,
+        list(AGENT_CHOICES),
+        list(DEFAULT_CONFIGURE_AGENTS),
+        "Select agents",
+        non_interactive=non_interactive,
+    )
 
     install_matching_skills = not args.no_skills
     if not non_interactive and install_matching_skills:

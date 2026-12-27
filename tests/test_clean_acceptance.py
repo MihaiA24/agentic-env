@@ -302,7 +302,7 @@ class ChecksOnlyTests(unittest.TestCase):
             )
             names = (
                 "uv node npm npx curl git bash tar gzip xz unzip ps make cc c++ "
-                "hermes omp codex claude codebase-memory-mcp agentmemory "
+                "omp codex claude codebase-memory-mcp "
                 "agentic-bootstrap agentic-install-agents agentic-install-skills-mcps "
                 "agentic-configure-agent-mcps agentic-stack-doctor "
                 "agentic-skill-drift"

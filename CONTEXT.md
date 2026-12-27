@@ -3,14 +3,14 @@
 ## Core terms
 
 - **Agent stack**
-  - The canonical local tooling set managed in this folder: `hermes`, `omp`, `codex`, `claude`, `codebase-memory-mcp`, `agentmemory`. `lean-ctx` was removed stack-wide on 2026-09-02 (ADR-0009).
+  - The canonical local tooling set managed in this folder: `omp`, `codex`, `claude`, `codebase-memory-mcp`, plus the opt-in `hermes` and its `agentmemory` provider. `lean-ctx` was removed stack-wide on 2026-09-02 (ADR-0009).
 
 - **Primary harness**
   - The agent the stack is chosen for and validated against: `omp`. Its wiring is mandatory: the installer enforces it, the smoke test verifies it, and the stack doctor fails without it. Every other agent is a supported agent or an installed agent; neither drives tool selection.
   - _Avoid_: Default agent, main CLI, preferred agent
 
 - **Supported agent**
-  - An agent for which `agentic-env` manages the CLI, global skills, project-memory MCP configuration, and health checks. The user owns authentication and credentials. The supported agents are Hermes and OMP; only OMP's wiring is mandatory (see Primary harness).
+  - An agent for which `agentic-env` manages the CLI, global skills, project-memory MCP configuration, and health checks. The user owns authentication and credentials. The supported agents are OMP and Hermes; only OMP's wiring is mandatory (see Primary harness), and Hermes is opt-in: the default install leaves it out.
   - _Avoid_: Partially supported agent, authenticated agent
 
 - **Installed agent**
@@ -30,7 +30,7 @@
   - _Avoid_: Project onboarding, project lifecycle management
 
 - **Project memory stack**
-  - The project context layer agents use. On the primary harness, OMP core owns context I/O and search, Mnemopi holds narrative memory, and `codebase-memory-mcp` answers structural code-graph queries when its enable litmus fires. Hermes keeps `codebase-memory-mcp` and `agentmemory` wiring (unmeasured); installed agents get none.
+  - The project context layer agents use. On the primary harness, OMP core owns context I/O and search, Mnemopi holds narrative memory, and `codebase-memory-mcp` answers structural code-graph queries when its enable litmus fires. Hermes, when selected, gets `codebase-memory-mcp` and `agentmemory` wiring (unmeasured); installed agents get none.
   - _Avoid_: Memory MCP stack, AI context stack
 
 ## Stack lifecycle states
@@ -78,7 +78,7 @@ Every tracked tool or process is in exactly one state; the state names the bar f
   - _Avoid_: Memory dump, implementation notes
 
 - **Agent MCP configuration**
-  - Global agent config that registers MCP servers for the supported agents, Hermes and OMP, before an agent session starts.
+  - Global agent config that registers MCP servers for the supported agents, OMP and opt-in Hermes, before an agent session starts.
   - _Avoid_: Project memory, skill install
 
 - **Managed MCP entry**
@@ -123,7 +123,7 @@ Every tracked tool or process is in exactly one state; the state names the bar f
     - `agentic-bootstrap`
     - legacy split path:
       - `agentic-install-agents --all --yes`
-      - `agentic-install-skills-mcps --all-mcps --yes`
+      - `agentic-install-skills-mcps --mcp codebase-memory-mcp --yes`
       - `agentic-configure-agent-mcps --yes`
   - _Avoid_: Deployment (unqualified; it can mean either fresh install or curated stack update)
 
@@ -155,14 +155,14 @@ Every tracked tool or process is in exactly one state; the state names the bar f
   - An executable check with a declared operation and OS/architecture scope. Passing in one scope does not establish another. Full-stack acceptance follows the smoke contract; skill-copy acceptance checks only package copying.
 
 - **Smoke contract**
-  - The acceptance bar for a callable installed stack with valid primary-harness wiring, Hermes project-memory wiring, and curated installed skill packages matching their reviewed sources. It is distinct from a check for newly published upstream changes.
+  - The acceptance bar for a callable installed stack with valid primary-harness wiring, no opt-in Hermes or `agentmemory`, and curated installed skill packages matching their reviewed sources. It is distinct from a check for newly published upstream changes.
 
 - **Provisioning verification**
   - Evidence that deterministic command and configuration contracts pass focused tests, and that the complete agent stack passes the fresh-install smoke contract.
   - _Avoid_: Line coverage, mocked installer success
 
 - **Stack doctor**
-  - Read-only diagnosis of the primary-harness wiring contract. OMP failures are mandatory; Hermes wiring and secondary-agent binaries only warn. It runs at the end of bootstrap, exits non-zero only for mandatory failures, and gives corrective guidance without repairing configurations.
+  - Read-only diagnosis of the primary-harness wiring contract. OMP failures are mandatory; secondary-agent binaries only warn, and so does Hermes wiring, which is checked only when Hermes is installed. It runs at the end of bootstrap, exits non-zero only for mandatory failures, and gives corrective guidance without repairing configurations.
   - _Avoid_: Smoke test, automatic repair
 
 - **Supported host**
@@ -213,7 +213,7 @@ Skill-specific states, distinct from the component lifecycle states above. A com
   - _Avoid_: Excluded, deprecated
 
 - **Skill store**
-  - `~/.agents/skills`, the canonical copy of every installed skill. `skills add` writes here and symlinks `~/.claude/skills/<name>` and `~/.hermes/skills/<name>` into it. Codex and OMP read it directly, OMP through `enableAgentsUser`.
+  - `~/.agents/skills`, the canonical copy of every installed skill. `skills add` writes here and symlinks `~/.claude/skills/<name>`, and `~/.hermes/skills/<name>` when Hermes is a target, into it. Codex and OMP read it directly, OMP through `enableAgentsUser`.
   - _Avoid_: Recovery store, backup, archive
 
 - **Vendored pack**

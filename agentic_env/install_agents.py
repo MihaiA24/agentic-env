@@ -369,9 +369,13 @@ def _install_desktop_client(client: str) -> bool:
 
 
 def _parse(argv: list[str]) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Install Hermes/OMP/Codex/Claude and optional desktop ACP clients.")
+    parser = argparse.ArgumentParser(
+        description="Install OMP/Codex/Claude; Hermes and the desktop ACP clients are opt-in."
+    )
     parser.add_argument(
-        "--all", action="store_true", help="Install all agent CLIs without prompting (desktop clients remain opt-in)"
+        "--all",
+        action="store_true",
+        help="Install OMP, Codex and Claude Code without prompting (Hermes and desktop clients remain opt-in)",
     )
     parser.add_argument(
         "--client",
@@ -409,7 +413,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     installers = [
-        (Option("hermes", "Hermes Agent", True), _install_hermes),
+        (Option("hermes", "Hermes Agent"), _install_hermes),
         (Option("omp", "OMP / Oh My Pi", True), lambda yes: _install_omp(yes, update=args.update)),
         (Option("codex", "OpenAI Codex CLI", True), lambda yes: _install_codex(yes, update=args.update)),
         (Option("claude", "Claude Code", True), lambda yes: _install_claude(yes, update=args.update)),
@@ -418,7 +422,7 @@ def main(argv: list[str] | None = None) -> int:
     ]
     rows = [option for option, _ in installers]
     if args.all:
-        picked = [option.value for option in rows if option.value not in _DESKTOP_CLIENTS]
+        picked = [option.value for option in rows if option.checked]
     elif args.client or non_interactive:
         picked = []
     else:

@@ -343,8 +343,9 @@ class InstallSkillsMcpsTests(unittest.TestCase):
             [
                 (b"Select skills to install", b"\r"),
                 (b"Install skills where?", b"\r"),
-                (b"Install skills for which agents?", b"a\r"),
-                (b"Select MCP tooling", b"a\r"),
+                # Hermes and agentmemory start unchecked, so the first `a` selects all rows.
+                (b"Install skills for which agents?", b"aa\r"),
+                (b"Select MCP tooling", b"aa\r"),
                 (b"recommended agent rules", b"n\r"),
             ],
             argv=["--skill", "tdd"],
@@ -672,6 +673,19 @@ class InstallSkillsMcpsTests(unittest.TestCase):
         self.assertIsNone(replay(open_manifest, {"rostered": ["tdd"], "open": []}, ("claude",), False, False))
         assert_replays(open_manifest, {"open": []}, ("claude",), False, False)
 
+    def test_hermes_and_agentmemory_need_an_explicit_flag(self) -> None:
+        manifest = install_skills_mcps.load_skill_manifest(install_skills_mcps.SKILL_PACK_CONFIG_PATH)
+        assert manifest is not None
+        for flags, agents, agentmemory in (
+            ([], ("claude", "codex"), False),
+            (["--skill-agent", "all", "--all-mcps"], ("hermes", "claude", "codex"), True),
+        ):
+            with self.subTest(flags=flags):
+                args = install_skills_mcps._parse(["--skill-pack", "caveman", *flags])
+                plan = install_skills_mcps._build_install_plan(args, manifest)
+                assert plan is not None
+                self.assertEqual((plan.destination, plan.do_agentmemory), (agents, agentmemory))
+
     def test_guided_pty_run_with_everything_cleared_installs_nothing(self) -> None:
         """Drive the real pickers through a pseudo-terminal: clear every skill and
         MCP with `a`, decline the agent rules -> four skips, exit 0. Clearing the
@@ -681,9 +695,9 @@ class InstallSkillsMcpsTests(unittest.TestCase):
         output, status = _run_in_pty(
             _GUIDED_CHILD,
             [
-                # The first `a` selects all rows; the second clears them.
+                # Some rows start unchecked: the first `a` selects all rows; the second clears them.
                 (b"Select skills to install", b"aa\r"),
-                (b"Select MCP tooling", b"a\r"),
+                (b"Select MCP tooling", b"aa\r"),
                 (b"recommended agent rules", b"n\r"),
             ],
         )

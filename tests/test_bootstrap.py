@@ -258,6 +258,51 @@ class BootstrapTests(unittest.TestCase):
             common.ok("after json run")
         self.assertIn("after json run", after.getvalue())
 
+    @patch("agentic_env.bootstrap.install_agents.main")
+    @patch("agentic_env.bootstrap.install_skills_mcps.main", return_value=1)
+    @patch("agentic_env.bootstrap.stack_doctor.main", return_value=0)
+    @patch("agentic_env.bootstrap.configure_agent_mcps.main", return_value=0)
+    def test_phase_error_names_only_its_own_failed_steps(
+        self, _configure: MagicMock, _doctor: MagicMock, _skills: MagicMock, agents_main: MagicMock
+    ) -> None:
+        def failing_agents(_argv: list[str]) -> int:
+            common.step("OpenAI Codex CLI", False)
+            common.step("Claude Code", True)
+            return 1
+
+        agents_main.side_effect = failing_agents
+
+        code, summary, stderr = _run_json([])
+
+        self.assertEqual(code, 1)
+        self.assertEqual(
+            [phase["error"] for phase in summary["phases"]],
+            ["phase returned non-zero: OpenAI Codex CLI", "phase returned non-zero", None, None],
+        )
+        self.assertIn("run it again on a terminal without --yes", " ".join(stderr.split()))
+
+    @patch("agentic_env.bootstrap.install_agents.main", return_value=0)
+    @patch("agentic_env.bootstrap.install_skills_mcps.main")
+    @patch("agentic_env.bootstrap.stack_doctor.main")
+    @patch("agentic_env.bootstrap.configure_agent_mcps.main")
+    def test_ctrl_c_stops_later_phases_and_still_reports(
+        self, configure_main: MagicMock, doctor_main: MagicMock, skills_main: MagicMock, _agents_main: MagicMock
+    ) -> None:
+        for interrupt in (KeyboardInterrupt(), SystemExit(130)):
+            with self.subTest(interrupt=interrupt):
+                skills_main.side_effect = interrupt
+
+                code, summary, _stderr = _run_json(["--skip-configure"])
+
+                self.assertEqual(code, 130)
+                self.assertEqual(summary["status"], "failed")
+                self.assertEqual(
+                    [(phase["executed"], phase["skipped"], phase["error"]) for phase in summary["phases"]],
+                    [(True, False, None), (True, False, "interrupted"), (False, True, None), (False, False, "not run")],
+                )
+                configure_main.assert_not_called()
+                doctor_main.assert_not_called()
+
     def test_json_redirects_inherited_child_stdout(self) -> None:
         script = """
 import subprocess, sys

@@ -31,6 +31,7 @@ from .common import (
     run_remote_script,
     set_verbose,
     skip,
+    step,
     verified_download,
     warn,
 )
@@ -432,7 +433,7 @@ def main(argv: list[str] | None = None) -> int:
     ok_all = True
     for option, installer in installers:
         if option.value in picked:
-            ok_all = installer(non_interactive) and ok_all
+            ok_all = step(option.label, installer(non_interactive)) and ok_all
         else:
             skip(f"{option.label}: skipped")
 

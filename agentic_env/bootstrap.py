@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from typing import Final, Literal
 
 from . import configure_agent_mcps, install_agents, install_skills_mcps, stack_doctor
-from .common import interactive, ok, set_verbose, skip, split_csv, warn
+from .common import failed_steps, info, interactive, ok, set_verbose, skip, split_csv, warn
 from .stack_metadata import (
     CONFIGURE_AGENT_CHOICES,
     DEFAULT_CONFIGURE_AGENTS,
@@ -27,6 +27,7 @@ _DEFAULT_SKILL_PROFILE = "default"
 _DEFAULT_CONFIG_SERVERS: Final[tuple[str, ...]] = tuple(configure_agent_mcps.MCP_SERVERS.keys())
 _SKILL_AGENT_CHOICES: Final[tuple[str, ...]] = tuple(agent for agent, _, _ in SKILL_AGENTS)
 _PHASE_NAMES: Final[tuple[str, ...]] = ("install-agents", "install-skills", "configure", "doctor")
+_INTERRUPTED: Final = "interrupted"
 
 
 @dataclass(frozen=True)
@@ -42,6 +43,7 @@ class BootstrapPhaseResult:
     name: str
     argv: list[str]
     requested: bool
+    executed: bool = False
     error: str | None = None
     duration_ms: int = 0
 
@@ -232,8 +234,8 @@ def _display_plan(phases: list[BootstrapPhase]) -> None:
         skip(f"agentic-bootstrap [dry-run]: {phase.name}: {' '.join(shlex.quote(arg) for arg in phase.argv)}")
 
 
-def _planned_result(phase: BootstrapPhase) -> BootstrapPhaseResult:
-    return BootstrapPhaseResult(name=phase.name, argv=phase.argv, requested=phase.requested)
+def _planned_result(phase: BootstrapPhase, error: str | None = None) -> BootstrapPhaseResult:
+    return BootstrapPhaseResult(name=phase.name, argv=phase.argv, requested=phase.requested, error=error)
 
 
 def _run_phase(phase: BootstrapPhase) -> BootstrapPhaseResult:
@@ -241,16 +243,25 @@ def _run_phase(phase: BootstrapPhase) -> BootstrapPhaseResult:
         return _planned_result(phase)
 
     ok(f"agentic-bootstrap: running {phase.name}")
+    failed_steps.clear()
     started_at = time.perf_counter()
     try:
         exit_code = phase.main(phase.argv)
         error = None if exit_code == 0 else "phase returned non-zero"
+        if error and failed_steps:
+            error += f": {', '.join(dict.fromkeys(failed_steps))}"
+    except (KeyboardInterrupt, SystemExit) as exc:
+        # The pickers turn Ctrl-C into SystemExit(130).
+        if isinstance(exc, SystemExit) and exc.code != 130:
+            raise
+        error = _INTERRUPTED
     except Exception as exc:  # noqa: BLE001 — Record a failed phase and still run the later ones.
         error = f"bootstrap phase raised {type(exc).__name__}: {exc}"
     return BootstrapPhaseResult(
         name=phase.name,
         argv=phase.argv,
         requested=True,
+        executed=True,
         error=error,
         duration_ms=int((time.perf_counter() - started_at) * 1000),
     )
@@ -262,6 +273,9 @@ def _print_summary(results: list[BootstrapPhaseResult]) -> None:
             warn(f"agentic-bootstrap: {phase.name}: {phase.skipped_reason}")
         if phase.error:
             warn(f"agentic-bootstrap: {phase.name}: {phase.error}")
+    if any(phase.error for phase in results):
+        info("agentic-bootstrap: to finish, fix any error above and run it again on a terminal without --yes")
+        info("agentic-bootstrap: with --yes or no terminal, a rerun does not add missing skills")
 
 
 def _summary(results: list[BootstrapPhaseResult], *, dry_run: bool) -> dict[str, object]:
@@ -281,7 +295,7 @@ def _summary(results: list[BootstrapPhaseResult], *, dry_run: bool) -> dict[str,
                 "name": result.name,
                 "argv": result.argv,
                 "requested": result.requested,
-                "executed": result.requested and not dry_run,
+                "executed": result.executed,
                 "skipped": not result.requested,
                 "skipped_reason": result.skipped_reason,
                 "error": result.error,
@@ -331,8 +345,15 @@ def _bootstrap(args: argparse.Namespace) -> list[BootstrapPhaseResult] | None:
         _display_plan(plan)
         return [_planned_result(phase) for phase in plan]
 
-    # A failed phase does not stop the later ones; each result records its own error.
-    results = [_run_phase(phase) for phase in plan]
+    # A failed phase does not stop the later ones, Ctrl-C does; each result records its own error.
+    results: list[BootstrapPhaseResult] = []
+    interrupted = False
+    for phase in plan:
+        if interrupted and phase.requested:
+            results.append(_planned_result(phase, "not run"))
+            continue
+        results.append(_run_phase(phase))
+        interrupted = interrupted or results[-1].error == _INTERRUPTED
     _print_summary(results)
     return results
 
@@ -349,6 +370,8 @@ def main(argv: list[str] | None = None) -> int:
     else:
         results = _bootstrap(args)
 
+    if results is not None and any(result.error == _INTERRUPTED for result in results):
+        return 130
     if results is None or any(result.error for result in results):
         return 1
     return 0

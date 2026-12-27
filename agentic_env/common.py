@@ -360,6 +360,17 @@ def warn(message: str) -> None:
     console.print(f"[red]![/] {message}")
 
 
+# A phase returns only an exit code; bootstrap clears this before each phase and reads it after.
+failed_steps: list[str] = []
+
+
+def step(name: str, succeeded: bool) -> bool:
+    """Pass a step's result through, naming a failed one for bootstrap's summary."""
+    if not succeeded:
+        failed_steps.append(name)
+    return succeeded
+
+
 def load_json_object(path: Path) -> dict[str, object] | None:
     """Parsed JSON object; ``{}`` when absent, ``None`` (after a warning) when unusable."""
     try:

@@ -1483,11 +1483,8 @@ def main(argv: list[str] | None = None) -> int:
                 skill_selection = {}
 
         if not isinstance(destination, Path):
-            # agentmemory serves only Hermes, so its row starts unchecked like Hermes.
-            selected_mcps = choose(
-                "Select MCP tooling",
-                [Option(name, label, name != "agentmemory") for name, label in _MCP_LABELS.items()],
-            )
+            # Both servers are opt-in, so their rows start unchecked.
+            selected_mcps = choose("Select MCP tooling", [Option(name, label) for name, label in _MCP_LABELS.items()])
             do_codebase = "codebase-memory-mcp" in selected_mcps
             do_agentmemory = "agentmemory" in selected_mcps
             question = f"Install the recommended agent rules to {AGENT_RULES_PATH}"

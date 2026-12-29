@@ -33,7 +33,7 @@ These rules apply in every repository. A repository's own `AGENTS.md` wins where
 Use each skill when it is installed; otherwise do the step by hand.
 
 - "Ready to merge?", "anything left?", a final check before merge → run `code-review` on the diff, then answer. Green CI alone is not a verdict.
-- You changed code in response to a review → review the changed code again before calling it done. For rounds or a second model, offer `/review-loop`.
+- After fixing a review finding, run `code-review` on the final patch before calling it done. Reuse its earlier review record for unchanged files. If already in `/review-loop`, use that round check instead. Otherwise offer `/review-loop` for extra rounds or a second model.
 - Pasted error output, "same error", "still fails" → load `diagnosing-bugs` before the next fix attempt.
 - The repository has a `verify-<app>` skill → drive the affected path with it before claiming the change works.
 - The deliverable is a document (guide, README, RFC, ADR, report) → `technical-writing`.

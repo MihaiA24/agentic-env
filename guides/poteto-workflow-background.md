@@ -57,7 +57,7 @@ The talk reports the results on her team's agent app: 11,000 pull requests shipp
 
 The post lists the techniques from the talk in seven layers: codebase shape, static analysis, testing, formal methods, runtime, the feedback loop, and agent judgment. Most of them turn agent judgment into deterministic checks. Rules, skills, prompts, and code review are left for what no tool can decide.
 
-- **Evaluate the prose.** Rules and skills must be evaluated to show that they improve outcomes. This repository evaluates its agent rules file with [`evals/agent_rules.py`](../evals/agent_rules.py): each scenario runs with the file and without it, and deterministic checks grade the runs. One scenario also checks that `code-review` loads and that the answer names a planted bug. No other skill has an eval. → [Evaluate rules and skills](#evaluate-rules-and-skills)
+- **Evaluate the prose.** Rules and skills must be evaluated to show that they improve outcomes. This repository evaluates its agent rules file with [`evals/agent_rules.py`](../evals/agent_rules.py): each scenario runs with the file and without it, and deterministic checks grade the runs. With `--experiment skills`, the same script runs `code-review`, `tdd` and `diagnosing-bugs` with and without the skill, and reports the outcome apart from whether the skill loaded. No other skill has an eval. → [Evaluate rules and skills](#evaluate-rules-and-skills)
 - **Make the right thing the easy thing.** Types that make illegal states unrepresentable turn a misuse into a compile error, and `/correct` prefers a type or an architecture change to a lint rule. Deep modules with clear boundaries leave an agent less to get wrong, and `/codebase-design` designs them. → [Step 1](poteto-workflow.md#add-static-guardrails), [step 6](poteto-workflow.md#6-keep-the-verifier-sharp), and [step 7](poteto-workflow.md#7-resolve-unclear-problems-and-designs)
 - **Static analysis includes a formatter and dead-code detection.** Agents copy code that nothing calls as readily as live code. → [Step 1](poteto-workflow.md#add-static-guardrails)
 - **Favour integration and end-to-end tests over unit tests.** Step 3's checks run a whole scenario and compare it with an approved expected result, as golden tests do. → [Step 3](poteto-workflow.md#3-add-checks-and-approve-them-with-a-fresh-agent)
@@ -80,7 +80,7 @@ The post lists the techniques from the talk in seven layers: codebase shape, sta
 | Dr Eggbot, routines and automations | Not included. Step 6 says how to schedule runs yourself. |
 | Gardening by hand | `/correct` turns a mistake you name, or one made twice, into a lint, type or check |
 | Lint bans and a dependency graph analyzer | Step 1's first prompt forbids imports between the layers you name. `/correct` adds each ban with the repository's own tools: step 1 covers the patterns you already know agents misuse, and step 6 turns each mistake made twice into a check. |
-| Evals for rules and skills | [`evals/agent_rules.py`](../evals/agent_rules.py) for the agent rules file and `code-review`. No other skill has an eval. |
+| Evals for rules and skills | [`evals/agent_rules.py`](../evals/agent_rules.py) for the agent rules file, `code-review`, `tdd` and `diagnosing-bugs`. No other skill has an eval. |
 | A ban on about 99% of comments | Not adopted. `/correct` blocks disable comments on bans and proves the block, and it reads comments that justify a workaround as evidence of a mistake class. pstack's `/no-comments` needs Cursor-only agents. |
 
 ## Why the steps work this way
@@ -127,7 +127,7 @@ its checks and expected results unchanged.
 
 ### Evaluate rules and skills
 
-Evaluate the `AGENTS.md` rules that load in every session and the skills that agents load on their own. A manual skill runs only when you type it, so you see its result yourself. [`evals/agent_rules.py`](../evals/agent_rules.py) is the eval for this stack's agent rules file.
+Evaluate the `AGENTS.md` rules that load in every session and the skills that agents load on their own. A manual skill runs only when you type it, so you see its result yourself. [`evals/agent_rules.py`](../evals/agent_rules.py) is the eval for this stack's agent rules file and, with `--experiment skills`, for three of its skills.
 
 ```text
 Write an eval for [rule or skill]. Replay [past episodes it should

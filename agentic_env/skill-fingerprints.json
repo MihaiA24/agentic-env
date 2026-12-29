@@ -5,7 +5,7 @@
       "source": "./vendored/mattpocock/skills",
       "upstream": "mattpocock/skills@6634aff3416b6cd9cc6ac825ab68349096ff35eb",
       "skills": {
-        "code-review": "59b534751d70921f8dfa0c1aed9673295323cfc5eece5130c4c0c5a8136d1fb0",
+        "code-review": "7848de06c7a87084c574bb31e9d00399db43e56912b1e3ec2cb5112ca6b8324e",
         "codebase-design": "5cc2906c4e0e918d4315b59dc71f45639314d317a1dca771d1cad4fb58e3793b",
         "diagnosing-bugs": "c0340f4f5c6bde5d8037a1a121348f4e9dc7faa9a6f4160863b8a34d29ce7439",
         "domain-modeling": "3a27d48e79da0671a4928f15a674c9651bd4d6e84ef3fb2558c929a1f839e816",
@@ -44,7 +44,7 @@
         "how": "1e9f7bbbc6cbe4f16fb44fce8f70c4d14aa2e52429fec0f3938cbf2d3314d264",
         "maintain-verification-skill": "262792de037264efce96b6f4d70311c013707ce79c5b84d6d1b2d59333829df5",
         "recall": "5913263fb5c13a74b7260ff17206f3d5d148f1ed3db2ed46d34a1e0ab5ad0824",
-        "review-loop": "2d77b460d2ae01144771dd9ea2402fc2825c6d1a7ecc189cc85ce3bdb66cdf3b",
+        "review-loop": "d99706c05cc03430cc767eabda427e2b5216c5a1125b4cfc41486e7e70c2d8b3",
         "show-me-your-work": "3610a3a8604c8155122a3ac433b6cf02e431ba465bcd11fc3bd60dcd17584f94",
         "teach": "b093a24704a48aca97943632c3d556f745bbd0c55cfd4ccde240508ee6e73f0b",
         "technical-writing": "cbb2b55b9fe48f9584c4dccc52b96f52db778e81e78d8164425ac10255f8dba0",

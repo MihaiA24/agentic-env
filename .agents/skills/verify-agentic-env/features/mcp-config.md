@@ -45,5 +45,6 @@ The link fixtures and live prompt, repeated-selector and verbosity paths require
 - Configurator exit 1 on Hermes drift is intentional; product doctor treats secondary Hermes findings as warnings. Existing OMP settings are notify-only, never automatically repaired. A missing settings file is seeded only when checkout hooks are found.
 - Required policy may remove/gate excluded OMP entries; preserving existing definitions does not mean preserving explicitly excluded entries. Read persisted files and the policy in Decisions before declaring an unrelated edit.
 - A no-write dry-run claim requires before/after files, not the flag name. Config generation does not start servers or validate their external service/network/auth behavior: those paths are N/A here, with binary warnings retained.
+- For a live call or a server upgrade, use [Troubleshoot a stdio MCP server](../../../../guides/troubleshoot-mcp.md) separately. Keep it out of the configurator proof.
 - YAML rewrites can drop formatting/comments; symlink preservation and backups concern the resolved target. Permissions/partial failure are not rollback guarantees.
 - Doctor before/after establishes build freshness; `drive inspect` is a second read-only view after the user action. Retain evidence and clean the owned sandbox even after a failed write.

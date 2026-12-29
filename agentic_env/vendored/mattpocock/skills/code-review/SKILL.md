@@ -20,7 +20,7 @@ The fixed point is whatever the user named (a commit SHA, branch name, tag, `mai
 
 Then pick the **mode**, because committed history is not the scope:
 
-- **`refs`**: review between two committed refs. `--base <fixed point>`, optional `--head <ref>` (defaults to `HEAD`).
+- **`refs`**: review between two committed refs. `--base <fixed point>`, optional `--head <ref>` (defaults to `HEAD`). Pass a branch by name, not as a SHA, so the check in step 5 sees it move.
 - **`wip`**: review work in progress. Committed, staged, unstaged **and untracked** content all count. Name the intended scope with one `--path <repo-relative path>` per path; WIP requires at least one, so unrelated work sharing the working tree stays out of the review.
 
 `--base` is compared directly, not as a three-dot range: when the user means "since we diverged from `main`", resolve the merge-base yourself (`git merge-base main HEAD`) and pass that.
@@ -35,6 +35,7 @@ python3 <this skill's directory>/scripts/review_snapshot.py \
   --mode wip|refs \
   [--head <ref>] \
   [--path <repo-relative path>]... \
+  --reviewer standards --reviewer spec \
   --output <new absolute directory>
 ```
 
@@ -45,9 +46,9 @@ Its output directory is the review's only source:
 - `tree/` — the whole source at snapshot time, frozen. **This is the review source context**: read files here, including the unchanged neighbours a finding needs, never in the live working tree.
 - `diff.patch` — the change against the base, limited to the scope paths. This, not `tree/`, is what's under review: unrelated work sharing the working tree never reaches it.
 - `commits.txt` — commits between base and head. Legitimately **empty** when the work isn't committed yet.
-- `manifest.json` — `mode`, resolved `base` and `head`, the `scope` paths, the `tree` object id, `symlinks_as_text`, and a `files` map of every file in the snapshot to its sha256, so every reviewer can prove it read the same bytes.
+- `manifest.json` — `mode`, resolved `base` and `head`, the `scope` paths, the expected `reviewers`, the `tree` object id, `symlinks_as_text`, and a `files` map of every file in the snapshot to its sha256, so every reviewer can prove it read the same bytes. Two fields tie a report to this change: `candidate`, an id for the exact base, scope and diff, and `changes`, whose keys (`M src/a.py`, `D src/old.py`) are the entries each axis must cover. A rename is a `D` and an `A`.
 
-Verify with `python3 <this skill's directory>/scripts/review_snapshot.py --verify <snapshot directory>` before dispatch and after review. A mismatch invalidates the run. Keep reviewer prompts and outputs **outside** the snapshot directory, so they do not change its verified file set.
+Verify with `python3 <this skill's directory>/scripts/review_snapshot.py --verify <snapshot directory>` before dispatch; the check in step 5 verifies it again. A mismatch invalidates the run. Keep reviewer prompts and outputs **outside** the snapshot directory, so they do not change its verified file set.
 
 If the script fails, or the diff is empty, stop and report that. A bad ref or an empty scope fails better here than inside two parallel sub-agents.
 
@@ -97,6 +98,11 @@ Both prompts must include:
 - The **absolute path of the snapshot directory**, and the instruction: read `diff.patch`, `commits.txt` and files under `tree/` only. The live working tree is off limits, because it keeps changing while the review runs. Cite findings as `tree/<path>` plus the quoted hunk.
 - The scope paths and resolved refs from `manifest.json`, so a finding can be traced back to the exact reviewed bytes.
 - Read-only brief: report findings, change nothing.
+- The `candidate` and the `changes` keys, with this instruction: "Read the diff of every entry, deletions included; don't stop at the first serious finding. End your report with this object, listing every entry once, under `reviewed` if you read its whole diff for your axis, otherwise under `skipped` with the concrete reason:"
+
+  ```
+  COVERAGE: {"candidate": "<candidate>", "reviewed": ["M src/a.py", "D src/old.py"], "skipped": {"A data/big.json": "generated fixture"}}
+  ```
 
 **Standards sub-agent prompt** adds:
 
@@ -115,11 +121,34 @@ If a dispatch fails (an error, a quota or rate limit, a timeout, or an axis that
 - **Review here**: run the failed axis in this context. It loses the fresh context window, so the report says so.
 - **Stop** with what returned; the report marks the failed axis "not reviewed" with the reason.
 
-### 5. Aggregate
+### 5. Check the record, then aggregate
+
+Save each returned report unchanged to its own file outside the snapshot (in OMP, `cp agent://<id> <file>`), and pass it only under the axis whose own reviewer wrote it. The helper refuses one file for both axes, but it cannot tell who wrote a copy. Then, right before you report, let it compare the reports with the snapshot and with the source as it is now:
+
+```
+python3 <this skill's directory>/scripts/review_snapshot.py --check <snapshot directory> \
+  --report standards=<file> --report spec=<file> > <new file outside the snapshot>
+```
+
+Exit 0 means every entry is accounted for: each axis read it or skipped it with a reason, and the source still matches. It is not an approval: the findings decide that, and a skipped entry was not reviewed. The JSON it prints is the review's record. Exit 1 means the snapshot changed or the check could not run, so there is no record. Exit 3 means the review is not complete, and the record says why:
+
+- **`missing` or `problems`**: that axis did not finish. A report with a problem counts for nothing, so leave it out and run the check again without it. Then ask the same axis once for exactly the `missing` entries it now prints, save the reply as a new file, and check again with it added under the same name. Never write or correct a `COVERAGE` object for an axis you didn't review yourself. If it is still incomplete, treat it as a failed dispatch.
+- **`stale`**: the listed entries changed after the snapshot; edits outside the scope don't count. The findings still describe the reviewed candidate, not the current code. Say so, and offer step 6.
 
 Present the two reports under `## Standards` and `## Spec` headings, verbatim or lightly cleaned. Do **not** merge or rerank findings, because the two axes are deliberately separate (see _Why two axes_).
 
 End with a one-line summary: total findings per axis, and the worst issue _within each axis_ (if any). Don't pick a single winner across axes: that's the reranking the separation exists to prevent.
+
+Below it, give the record: its path, the `candidate`, complete or not, and, under "Not reviewed", each skipped entry with its axis and reason. Call a change clean or ready to merge only on exit 0 with no finding open, and never extend that to a skipped entry. Whoever acts on the review later (a commit, a PR, a merge answer) runs the same command again first: committing the reviewed content keeps it at exit 0, and editing that content does not. A `refs` snapshot sees commits only, so uncommitted fixes need a `wip` one.
+
+### 6. Review the fixes
+
+When the reviewed change was edited afterwards, don't start over:
+
+1. Freeze a new snapshot with the resolved `base` from the earlier manifest, the same reviewers and the same scope, plus any path the fixes added.
+2. Run the step 5 check on it with the earlier reports and `--prior <earlier snapshot directory>`, once per earlier snapshot. Files with the same bytes on both sides stay covered, but only on the same base and for a reviewer the earlier snapshot named.
+3. On exit 0 the change is the one already reviewed, so dispatch nothing; the earlier review and its findings stand unless the spec or the standards changed. Otherwise dispatch both axes as in step 4. Give each its `missing` entries as the ones to cover (none, when a fix only undid something or only the scope grew), its earlier findings to mark resolved or still open, and the output of `git diff --no-index <earlier>/tree <new>/tree`.
+4. Check again with the earlier and the new reports and the same `--prior`, then report as in step 5.
 
 ## Why two axes
 

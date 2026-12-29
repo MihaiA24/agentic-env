@@ -57,9 +57,11 @@ Freeze the change with the snapshot helper `code-review` owns (`skill://code-rev
 
 ```
 python3 <helper> --base <base> --mode wip --path <path> [--path <path> ...] \
-  --output <run>/round-N/snapshot
+  --reviewer <selector> [--reviewer <selector> ...] --output <run>/round-N/snapshot
 python3 <helper> --verify <run>/round-N/snapshot
 ```
+
+Name every reviewer of the round with `--reviewer`, by its selector. If the user picks a replacement, freeze again with the new names into a new directory and use that snapshot from then on: `candidate`, the id of the exact base, scope and diff, stays the same, so finished reports still count.
 
 `--mode wip` takes committed, staged, unstaged and untracked content under those paths without staging or committing; `--mode refs --head <ref>` reviews committed work only. `<run>` is a new directory outside the repository. An empty `diff.patch` means the scope is wrong: stop and resolve it.
 
@@ -87,6 +89,12 @@ VERDICT: APPROVE or CHANGES
 SCORE: <n>/10    (include this line only when the gate is a score)
 S1 [blocker|should|nit] <file>:<line> <claim>. Fix: <suggestion>
 (one line per finding, stable ids)
+COVERAGE: {"candidate": "<candidate>", "reviewed": ["M src/a.py", "D src/old.py"], "skipped": {"A data/big.json": "generated fixture"}}
+(last; list every entry under Files once: reviewed if you read its whole diff,
+else skipped with the concrete reason)
+
+## Files
+<each key of `changes` in manifest.json; a rename is a D and an A>
 
 ## Diff
 <contents of diff.patch>
@@ -95,9 +103,14 @@ S1 [blocker|should|nit] <file>:<line> <claim>. Fix: <suggestion>
 <each file under tree/ a reader needs, headed by its path>
 ```
 
-From round 2, add above the diff: the ledger, the change since the previous round (`git diff --no-index <previous>/tree <current>/tree`), and "Review open ids and changed code only. Mark each old id `resolved` or `still open: <reason>`." A reviewer joining late gets the full round 1 form instead, built on the current snapshot, in its own runner call with its own `--output` directory.
+From round 2, freeze with round 1's resolved `base` and the same scope, plus any path the fixes added. Then run the check below on the new snapshot with the earlier reports. For each reviewer it shows:
 
-When the material is too large for one prompt, split it into named scopes and run every reviewer over each scope. Apart from a late joiner, all reviewers in a round get the same bytes.
+- **No `missing` and no `problems`**: it already reviewed this exact change, so don't ask again, whatever its score. If an id is still disputed, send only that id and your evidence, and ask for a new VERDICT without a COVERAGE line.
+- **Otherwise**: under Files, list only its `missing` entries (none, when a fix only undid something or only the scope grew). Add above the diff: the ledger, the change since the previous round (`git diff --no-index <previous>/tree <current>/tree`), and "Review open ids and changed code only. Mark each old id `resolved` or `still open: <reason>`."
+
+A reviewer joining late gets the full round 1 form instead, built on the current snapshot, in its own runner call with its own `--output` directory.
+
+When the material is too large for one prompt, split it into named scopes, each entry in one scope only, and run every reviewer over each scope, with that scope's entries under Files. Apart from a late joiner, all reviewers in a round get the same bytes.
 
 Dispatch as one background job:
 
@@ -110,6 +123,20 @@ python3 <this skill's directory>/scripts/run_reviewers.py \
 It writes one `reviewer-N.review.md` per reviewer, and `reviewers.json` with each requested selector, the provider and model that answered, and any substitution. `--attach` sends images to every reviewer, for UI work; the runner copies them into the output directory before dispatch and records each copy's hash, so every reviewer sees the same bytes. Exit 2 means too few models answered in that call (one when the call names one model, two distinct when it names more); exit 3 means no `omp` CLI. Both block the round: report the failure. A timeout, an error or an empty reply is never an approval. The runner refuses an existing `--output` directory, so give each retry a new one.
 
 The runner counts one call at a time. When a panel round takes several calls, such as a late joiner or a retry, count the distinct models across their `distinct_models` lists, which leave out reviewers that failed. Fewer than two blocks the round, even when every call exits 0.
+
+Then check the round, before you edit anything:
+
+```
+python3 <helper> --check <run>/round-N/snapshot [--prior <run>/round-M/snapshot ...] \
+  --report <selector>=<run>/round-N/reviews/reviewer-1.review.md [--report ...] \
+  > <run>/round-N/record.json
+```
+
+Pass every COVERAGE report each reviewer gave, across split scopes and earlier rounds, with one `--prior` per earlier round. Pass a file only under the selector its first line names as `requested`: the helper refuses one file for two reviewers, but it cannot tell who wrote a copy. Files with the same bytes on both sides stay covered, but only on the same base and for a reviewer the earlier snapshot named.
+
+Exit 0 means every entry is accounted for: each named reviewer read it or skipped it with a reason, and the source still matches. It is not an approval: the verdicts and the gate decide that, and a skipped entry was not reviewed. Exit 1 means the snapshot changed or the check could not run. Exit 3 blocks the round, and the record says why: `missing` or `problems` for a reviewer that did not finish, `stale` for files that changed since the freeze.
+
+A report with a problem counts for nothing, so leave it out and run the check again without it. Then, within the user's budget, send that reviewer exactly the `missing` entries it now prints, once, in a new runner call, and check again with the reply added. Never write or correct a COVERAGE line yourself. If it is still incomplete, report the round as blocked.
 
 ## 5. Answer findings
 
@@ -129,10 +156,11 @@ Start another round while budget remains and the gate is unmet: a blocker or sho
 
 Stop on the first of:
 
-- **Gate met** on the current diff, and you hold no concern of your own.
+- **Gate met**: every reviewer meets it, the round's `--check`, run again now, exits 0, and you hold no concern of your own.
+- **Edited after the approval**, only in ways that need no new round: the gate is not met for the current code. Report the approval for the reviewed `candidate`, and list the later edits as unreviewed.
 - **Stuck**: an item is still disputed after two replies. Show both sides in two or three lines each; the user decides.
 - **Diff grew**: still meaningfully larger than before the review after cutting. Show what grew and why; the user decides.
-- **Budget ended**: report what is open. A spent budget is not an approval.
+- **Budget ended**: report what is open. A spent budget, a blocked round or a stale record is not an approval.
 
 ## Effects
 
@@ -149,5 +177,7 @@ One row per reviewer, named by the model that answered, then the ledger, the dif
 ```
 
 Write `no score` where a reviewer gave none. Call the review multi-model only when the `distinct_models` lists of a round name two or more models between them.
+
+Below the table, give the last round's record: its path, the `candidate`, complete or not, each stale entry, and, under "Not reviewed", each skipped entry with its reviewer and reason. Never call a stale or skipped path clean. Without a complete record, say the review is incomplete, whatever the verdicts say.
 
 Adapted from Tstack's `sol-loop` and `council` (MIT, see `LICENSE`).

@@ -346,6 +346,8 @@ The default install leaves out `codebase-memory-mcp`, a binary of about 270 MB. 
 1. Install the binary: `agentic-install-skills-mcps --mcp codebase-memory-mcp --yes`.
 2. Add it to that project's `.omp/mcp.json` under another name, for example `{"mcpServers": {"code-graph": {"command": "codebase-memory-mcp"}}}`. OMP hides the original name.
 
+If tools are missing or an upgrade changes a call, [troubleshoot the MCP server](guides/troubleshoot-mcp.md). These checks run on demand, outside the installer.
+
 ## Development
 
 ```bash
@@ -366,6 +368,14 @@ uv run --frozen python evals/agent_rules.py [--model SEL] [--runs 3] [--output D
 ```
 
 It calls real models through `omp`, with approval set to yolo, inside throwaway Git repositories. The agent runs as your user: only its starting folder is temporary, and it can reach your home folder and your stored Git and `gh` logins. One pass is six scenarios, each with the file and without it, three runs each: about 36 runs, each capped by `--max-cost`. Transcripts and `summary.json`, with the verdict, go to `--output`, or to a new temporary directory that the script prints. It is not part of the local gate. [Agent rules](DECISIONS_AI_TOOLING.md) in the decisions file records what the verdict decides.
+
+To measure whether a skill loads on its own and whether it changes the result, use the same script:
+
+```bash
+uv run --frozen python evals/agent_rules.py --experiment skills [--scenario NAME] [--model SEL] [--runs 3] [--output DIR]
+```
+
+Each scenario runs with one skill copied from this checkout and without it. Neither arm sees your installed skills. Four scenarios should load `code-review`, `tdd` or `diagnosing-bugs`, and three similar requests should not. For each arm, the table reports the result, whether the agent took a step that the skill asks for, and whether the skill loaded. A right answer never counts as a load, or the reverse. One pass is about 42 runs per model. The script reports counts and gives no verdict. If a model response fails, or different models answer the runs of one `--model`, those runs are left out and the pass is inconclusive. It loads one skill at a time and does not offer subagents, so it does not show how skills compete or how `code-review` runs its two reviewers.
 
 To run the portable copier checks without installing dependencies, from `agentic-env`:
 

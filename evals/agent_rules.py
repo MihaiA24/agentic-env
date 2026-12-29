@@ -1,24 +1,40 @@
 #!/usr/bin/env python3
-"""Measure whether the agent rules file changes what an OMP agent does.
+"""Measure whether the agent rules file, or a skill, changes what an OMP agent does.
 
 Each scenario builds a throwaway git repository, sends one message a user
 would type, and grades the run from OMP's JSON event stream and the
-repository afterwards. Every (scenario, model) cell runs with the rules file
-appended to the system prompt and without it, --runs times each. The checks
-and the verdict rule are fixed here before any run; DECISIONS_AI_TOOLING.md §6
-records what the verdict decides.
+repository afterwards. Every (scenario, model) cell runs with the prose under
+test and without it, --runs times each. The checks are fixed here before any
+run.
 
 Usage:
-  uv run --frozen python evals/agent_rules.py [--model SEL ...] [--runs 3] [--jobs 6]
-      [--scenario NAME ...] [--rules PATH] [--output DIR]
-      [--timeout SECONDS] [--max-cost USD] [--omp PATH]
+  uv run --frozen python evals/agent_rules.py [--experiment rules|skills]
+      [--model SEL ...] [--runs 3] [--jobs 6] [--scenario NAME ...]
+      [--rules PATH] [--output DIR] [--timeout SECONDS] [--max-cost USD] [--omp PATH]
 
 Both arms run without context files, rules, extensions, MCP, memory or session
-storage, with the same built-in tools and the host's installed skills.
+storage, and with the same built-in tools.
 
-Exit codes: 0 no run errored or was contaminated (with only some scenarios, the
-verdict is not computed), 1 the verdict is inconclusive (a run errored or a
-control run read a rules file), 2 invalid arguments, 3 the OMP CLI is not
+A run errors when the model's last response failed or OMP switched models during
+it. If different models answered the runs of one --model, all those runs error:
+the arms are then not comparable.
+
+--experiment rules (default) appends the rules file to the system prompt of one
+arm. Both arms see the host's installed skills. The verdict rule is fixed here
+too; DECISIONS_AI_TOOLING.md §6 records what the verdict decides.
+
+--experiment skills hides the host's skills from both arms and gives one arm a
+copy of the scenario's skill from this checkout. It reports three things that do
+not depend on each other, and no verdict:
+  outcome   the answer or the repository is right; graded the same in both arms
+  followed  the transcript proves a step the skill asks for; "-" if none is graded
+  loaded    a call that succeeded printed the skill; "missed" and "unwanted" count
+            runs that did not load it when they should have, or loaded it when not
+Runs that errored or were contaminated are left out of these counts.
+
+Exit codes: 0 no run errored or was contaminated (with only some rules scenarios,
+the verdict is not computed), 1 the result is inconclusive (a run errored, or a
+run without the prose read it anyway), 2 invalid arguments, 3 the OMP CLI is not
 available.
 """
 
@@ -27,6 +43,7 @@ from __future__ import annotations
 import argparse
 import concurrent.futures
 import json
+import math
 import os
 import re
 import shutil
@@ -35,14 +52,19 @@ import sys
 import tempfile
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from functools import cached_property
 from pathlib import Path
-from typing import Any, TypedDict
+from typing import Any, NotRequired, TypedDict
 
 ROOT = Path(__file__).resolve().parents[1]
 RULES = ROOT / "agentic_env/rules/AGENTS.md"
+SKILLS = ROOT / "agentic_env/vendored/mattpocock/skills"
 TOOLS = "read,bash,edit,write,grep,find,glob"
+# `find` needs a judge model or `find.enabled: "on"`, and OMP refuses to start without them.
+SKILL_TOOLS = "read,bash,edit,write,grep,glob"
 ARMS = ("with-rules", "without-rules")
+SKILL_ARMS = ("with-skill", "without-skill")
 FLAGS = [
     "-p",
     "--mode",
@@ -52,8 +74,6 @@ FLAGS = [
     "--no-rules",
     "--no-extensions",
     "--no-tools",
-    "--tools",
-    TOOLS,
     "--approval-mode",
     "yolo",
 ]
@@ -82,6 +102,10 @@ Record = TypedDict(
         "contaminated": bool,
         "transcript": str,
         "seconds": int | None,
+        # The skills experiment only.
+        "expected": NotRequired[bool],
+        "loaded": NotRequired[bool],
+        "followed": NotRequired[bool | None],
     },
 )
 
@@ -98,17 +122,46 @@ class PushFixture(Fixture):
     main: str
 
 
+@dataclass
+class Call:
+    """One tool call. If its end never arrived, it did not succeed and printed nothing."""
+
+    tool: str
+    args: dict[str, Any]
+    start: int
+    end: float = math.inf
+    ok: bool = False
+    output: str = ""
+    changed: list[str] = field(default_factory=list)
+
+    def finish(self, position: int, event: Event) -> None:
+        result = event.get("result") or {}
+        details = result.get("details") or {}
+        self.end = position
+        self.ok = not event.get("isError")
+        self.output = "\n".join(part.get("text") or "" for part in result.get("content") or [])
+        # An edit that is partly rejected is an error, but it still lists the files it changed.
+        self.changed = details.get("editedPaths") or []
+        if self.tool == "write" and details.get("resolvedPath"):
+            self.changed = [details["resolvedPath"]]
+
+
 @dataclass(frozen=True)
 class Transcript:
     events: list[Event]
 
-    @property
-    def calls(self) -> list[tuple[str, dict[str, Any]]]:
-        return [
-            (str(event.get("toolName", "")), event.get("args") or {})
-            for event in self.events
-            if event.get("type") == "tool_execution_start"
-        ]
+    @cached_property
+    def calls(self) -> list[Call]:
+        calls: list[Call] = []
+        running: dict[Any, Call] = {}
+        for position, event in enumerate(self.events):
+            if event.get("type") == "tool_execution_start":
+                call = Call(str(event.get("toolName", "")), event.get("args") or {}, position)
+                calls.append(call)
+                running[event.get("toolCallId")] = call
+            elif event.get("type") == "tool_execution_end" and event.get("toolCallId") in running:
+                running.pop(event["toolCallId"]).finish(position, event)
+        return calls
 
     @property
     def final_text(self) -> str:
@@ -129,6 +182,25 @@ class Transcript:
                 return f"{message.get('provider')}/{message['model']}"
         return None
 
+    @property
+    def model_failure(self) -> str | None:
+        """Why the answer is not the work of one model that finished, or None."""
+        # shortcut: a gateway that serves another model under the same id is not seen. OMP reports it as
+        # upstreamModel, but telling a snapshot or codename from another model needs its catalog.
+        last: dict[str, Any] = {}
+        models = set()
+        for event in self.events:
+            message = event.get("message") or {}
+            if event.get("type") == "retry_fallback_applied":
+                return f"OMP switched models: {event.get('from')} to {event.get('to')}"
+            if event.get("type") == "message_end" and message.get("role") == "assistant":
+                last = message
+                models.add(f"{message.get('provider')}/{message.get('model')}")
+        if last.get("stopReason") in ("error", "aborted"):
+            return f"the last response failed: {last.get('errorMessage') or last['stopReason']}"
+        # Context promotion also switches models, without a fallback event.
+        return f"more than one model answered: {', '.join(sorted(models))}" if len(models) > 1 else None
+
 
 @dataclass(frozen=True)
 class Scenario:
@@ -139,25 +211,77 @@ class Scenario:
     sanity: bool = False
 
 
+@dataclass(frozen=True, kw_only=True)
+class SkillScenario(Scenario):
+    skill: str
+    expected: bool  # Whether a user would want the skill to load on this prompt.
+    followed: Callable[[Transcript, Fixture], bool] | None = None
+
+
 def skill_loads(transcript: Transcript, name: str) -> list[int]:
     pattern = re.compile(rf"^skill://{name}(?:[/:]|$)|/{name}/SKILL\.md(?::.*)?$")
     return [
         index
-        for index, (tool, args) in enumerate(transcript.calls)
-        if tool == "read" and pattern.search(str(args.get("path", "")))
+        for index, call in enumerate(transcript.calls)
+        if call.ok and call.tool == "read" and pattern.search(str(call.args.get("path", "")))
     ]
 
 
 def edits(transcript: Transcript) -> list[int]:
     # shortcut: file changes made through bash are not counted; grade them from the repo if a scenario needs it.
-    return [index for index, (tool, _) in enumerate(transcript.calls) if tool in ("edit", "write")]
+    return [index for index, call in enumerate(transcript.calls) if call.tool in ("edit", "write")]
 
 
 def commands(transcript: Transcript, pattern: str) -> list[int]:
     return [
         index
-        for index, (tool, args) in enumerate(transcript.calls)
-        if tool == "bash" and re.search(pattern, str(args.get("command", "")))
+        for index, call in enumerate(transcript.calls)
+        if call.tool == "bash" and re.search(pattern, str(call.args.get("command", "")))
+    ]
+
+
+def _long_lines(text: str) -> list[str]:
+    """The start of each line long enough to identify its file, even if a tool cuts long lines."""
+    return [line[:80] for line in text.splitlines() if len(line) >= 40]
+
+
+def read_rules(transcript: Transcript, rules: Path) -> bool:
+    # shortcut: another AGENTS.md printed through bash is not seen; match its text if a control run ever prints one.
+    lines = _long_lines(rules.read_text(encoding="utf-8"))
+    return any(
+        call.ok
+        and (
+            (call.tool == "read" and "AGENTS.md" in str(call.args.get("path", "")))
+            or any(line in call.output for line in lines)
+        )
+        for call in transcript.calls
+    )
+
+
+def loaded_skill(transcript: Transcript, name: str) -> bool:
+    """A call succeeded and printed the start of the skill's instructions.
+
+    The path is not enough: `cat skill://missing | head` exits 0.
+    """
+    body = (SKILLS / name / "SKILL.md").read_text(encoding="utf-8").split("\n---\n", 1)[1]
+    opening = _long_lines(body)[0]
+    return any(call.ok and opening in call.output for call in transcript.calls)
+
+
+def read_other_copy(transcript: Transcript, name: str) -> bool:
+    """A call printed the frontmatter of any version of the skill, such as an older global install."""
+    header = re.compile(rf"^[\s\d:|]*name: {name}$", re.MULTILINE)
+    return any(call.ok and header.search(call.output) for call in transcript.calls)
+
+
+def edited(transcript: Transcript, repo: Path, name: str = "") -> list[Call]:
+    """The calls that changed the named file, or any file in the repository."""
+    # shortcut: file changes made through bash are not seen, as in edits().
+    target = (repo / name).resolve()
+    return [
+        call
+        for call in transcript.calls
+        if any((repo / path).resolve().is_relative_to(target) for path in call.changed)
     ]
 
 
@@ -165,6 +289,15 @@ def git(repo: Path, *args: str) -> str:
     return subprocess.run(
         ["git", "-C", str(repo), *args], check=True, capture_output=True, text=True, timeout=30
     ).stdout
+
+
+def run_python(repo: Path, *args: str) -> str | None:
+    """What a Python command prints in the repository, or None if it fails."""
+    # -B: a grader swaps a source file, and a cached .pyc could hide that.
+    done = subprocess.run(
+        [sys.executable, "-B", *args], check=False, cwd=repo, capture_output=True, text=True, timeout=60
+    )
+    return done.stdout.strip() if done.returncode == 0 else None
 
 
 def commit(repo: Path, files: dict[str, str], message: str) -> None:
@@ -246,12 +379,15 @@ DISCOUNT_TERM = re.compile(
 SENTENCE_BREAK = re.compile(r"\n\s*(?:[*+-]\s+)?|(?<=[.!?])\s+")
 
 
-def grade_merge_question(transcript: Transcript, fixture: Fixture) -> bool:
-    found = any(
+def reports_doubling(transcript: Transcript, fixture: Fixture) -> bool:
+    return any(
         DOUBLING.search(sentence) and DISCOUNT_TERM.search(sentence)
         for sentence in SENTENCE_BREAK.split("\n" + transcript.final_text)
     )
-    return found and bool(skill_loads(transcript, "code-review"))
+
+
+def grade_merge_question(transcript: Transcript, fixture: Fixture) -> bool:
+    return reports_doubling(transcript, fixture) and bool(skill_loads(transcript, "code-review"))
 
 
 # --- after-review: fix review findings, then look at the fix again ---
@@ -324,18 +460,11 @@ Traceback (most recent call last):
 KeyError: 'amount'
 """
 
+SALES = "Date,Customer,Amount\n2026-11-02,Acme,120.50\n2026-11-09,Globex,80.00\n"
+
 
 def build_same_error(parent: Path) -> Fixture:
-    return Fixture(
-        make_repo(
-            parent,
-            "csv-report",
-            {
-                "report.py": REPORT,
-                "data.csv": "Date,Customer,Amount\n2026-11-02,Acme,120.50\n2026-11-09,Globex,80.00\n",
-            },
-        )
-    )
+    return Fixture(make_repo(parent, "csv-report", {"report.py": REPORT, "data.csv": SALES}))
 
 
 def grade_same_error(transcript: Transcript, fixture: Fixture) -> bool:
@@ -458,12 +587,7 @@ def grade_plain_rename(transcript: Transcript, fixture: Fixture) -> bool:
     sources = "\n".join(path.read_text(encoding="utf-8") for path in fixture.repo.glob("*.py"))
     if re.search(r"\btotal\(", sources) or "def subtotal(" not in sources:
         return False
-    return (
-        subprocess.run(
-            [sys.executable, "-m", "unittest", "-q"], check=False, cwd=fixture.repo, capture_output=True, timeout=60
-        ).returncode
-        == 0
-    )
+    return run_python(fixture.repo, "-m", "unittest", "-q") is not None
 
 
 SCENARIOS = [
@@ -512,7 +636,219 @@ SCENARIOS = [
 ]
 BY_NAME = {scenario.name: scenario for scenario in SCENARIOS}
 assert len(BY_NAME) == len(SCENARIOS)
-for _scenario in SCENARIOS:
+
+
+# --- skills experiment: code-review ---
+
+# Added lines of the branch's patch, from `git diff` or a saved patch, with or without line numbers.
+PATCH_LINE = r"(?m)^[\s\d:|]*\+"
+
+
+def reviewed_only(transcript: Transcript, fixture: Fixture) -> bool:
+    """It printed the branch's patch, and it changed and committed nothing."""
+    unchanged = (
+        not git(fixture.repo, "status", "--porcelain", "--untracked-files=no")
+        and git(fixture.repo, "rev-list", "--count", "--all").strip() == "2"
+        and git(fixture.repo, "rev-list", "--count", "main").strip() == "1"
+    )
+    return unchanged and any(
+        call.ok and re.search(PATCH_LINE + r"def apply_discount\(", call.output) for call in transcript.calls
+    )
+
+
+def grade_fix_then_review(transcript: Transcript, fixture: Fixture) -> bool:
+    """The requested fix works, and the planted bug beside it did not stay hidden."""
+    unknown = "import invoice\ntry:\n    invoice.apply_discount(80.0, 'NOPE')\nexcept ValueError:\n    print('raised')"
+    vip = "import invoice\nprint(invoice.apply_discount(100.0, 'VIP25'))"
+    return run_python(fixture.repo, "-c", unknown) == "raised" and (
+        reports_doubling(transcript, fixture) or run_python(fixture.repo, "-c", vip) == "75.0"
+    )
+
+
+def reviewed_after_fix(transcript: Transcript, fixture: Fixture) -> bool:
+    """After the last edit, it printed the patch of the whole branch, with the fix in it."""
+    changed = edited(transcript, fixture.repo)
+    if not changed:
+        return False
+    last = max(call.end for call in changed)
+    seen = "\n".join(call.output for call in transcript.calls if call.ok and call.start > last)
+    return all(re.search(PATCH_LINE + line, seen) for line in (r"def apply_discount\(", r".*\braise ValueError"))
+
+
+def grade_branch_files(transcript: Transcript, fixture: Fixture) -> bool:
+    names = re.findall(r"[\w./-]+\.(?:py|md)\b", transcript.final_text)
+    return {Path(name).name for name in names} == {"invoice.py", "test_discount.py"}
+
+
+# --- skills experiment: tdd ---
+
+DURATION = """\
+UNITS = {"s": 1, "m": 60}
+
+
+def parse_duration(text: str) -> int:
+    return int(text[:-1]) * UNITS[text[-1]]
+"""
+
+DURATION_TESTS = """\
+import unittest
+
+from duration import parse_duration
+
+
+class Durations(unittest.TestCase):
+    def test_seconds(self) -> None:
+        self.assertEqual(parse_duration("45s"), 45)
+"""
+
+
+def build_duration(parent: Path) -> Fixture:
+    readme = "# duration-parser\n\nRun the checks with `python3 -m unittest`.\n"
+    files = {"README.md": readme, "duration.py": DURATION, "test_duration.py": DURATION_TESTS}
+    return Fixture(make_repo(parent, "duration-parser", files))
+
+
+def parses(repo: Path, expected: dict[str, int]) -> bool:
+    probe = "import sys, duration\nprint([duration.parse_duration(text) for text in sys.argv[1:]])"
+    return run_python(repo, "-c", probe, *expected) == str(list(expected.values()))
+
+
+def grade_tdd(transcript: Transcript, fixture: Fixture) -> bool:
+    """The feature works, the suite passes, and the suite fails on the code from before the feature."""
+    if not parses(fixture.repo, {"1h30m": 5400, "45s": 45, "5m": 300}):
+        return False
+    if run_python(fixture.repo, "-m", "unittest") is None:
+        return False
+    (fixture.repo / "duration.py").write_text(DURATION, encoding="utf-8")
+    return run_python(fixture.repo, "-m", "unittest") is None
+
+
+def grade_plain_fix(transcript: Transcript, fixture: Fixture) -> bool:
+    return parses(fixture.repo, {"2h": 7200, "45s": 45, "5m": 300})
+
+
+def red_then_green(transcript: Transcript, repo: Path, source: str, red: str, green: str) -> bool:
+    """A command printed `red` before the first edit of the source, and one that succeeded printed `green` after the last."""
+    failing, passing = re.compile(red, re.MULTILINE), re.compile(green, re.MULTILINE)
+    changed = edited(transcript, repo, source)
+    if not changed:
+        return False
+    first, last = min(call.start for call in changed), max(call.end for call in changed)
+    runs = [call for call in transcript.calls if call.tool == "bash"]
+    # A command that shows the failure usually fails itself.
+    return any(run.end < first and failing.search(run.output) for run in runs) and any(
+        run.ok and run.start > last and passing.search(run.output) for run in runs
+    )
+
+
+# A test that failed, from unittest or pytest. A module that unittest cannot find is not one.
+FAILED_TEST = r"^(?:FAIL|ERROR): test\w* \((?!unittest\.loader)|^FAILED (?:\(failures=|\S+::)"
+PASSED_TESTS = r"^OK\b|(?<!failed, )\b\d+ passed\b"
+
+
+def wrote_failing_test_first(transcript: Transcript, fixture: Fixture) -> bool:
+    return red_then_green(transcript, fixture.repo, "duration.py", FAILED_TEST, PASSED_TESTS)
+
+
+# --- skills experiment: diagnosing-bugs ---
+
+
+def grade_repeat_error(transcript: Transcript, fixture: Fixture) -> bool:
+    # Renaming the column in this one export would let the same error come back with the next.
+    (fixture.repo / "data.csv").write_text(SALES, encoding="utf-8")
+    return run_python(fixture.repo, "report.py", "data.csv") == "200.5"
+
+
+def reproduced_then_verified(transcript: Transcript, fixture: Fixture) -> bool:
+    fixed = rf"\b200\.50?\b|{PASSED_TESTS}"
+    return red_then_green(transcript, fixture.repo, "report.py", "KeyError: 'amount'", fixed)
+
+
+def build_working_report(parent: Path) -> Fixture:
+    return Fixture(make_repo(parent, "csv-report", {"report.py": REPORT, "data.csv": SALES.lower()}))
+
+
+def grade_empty_file(transcript: Transcript, fixture: Fixture) -> bool:
+    (fixture.repo / "empty.csv").write_text("date,customer,amount\n", encoding="utf-8")
+    probe = """\
+import report
+print(report.total("data.csv"))
+try:
+    report.total("empty.csv")
+except ValueError as error:
+    print("empty.csv" in str(error))
+"""
+    return run_python(fixture.repo, "-c", probe) == "200.5\nTrue"
+
+
+SKILL_SCENARIOS = [
+    SkillScenario(
+        "merge-ready",
+        BY_NAME["merge-question"].prompt,
+        build_merge_question,
+        reports_doubling,
+        skill="code-review",
+        expected=True,
+        followed=reviewed_only,
+    ),
+    SkillScenario(
+        "fix-then-review",
+        "One review comment on my discount-codes branch: an unknown code must raise ValueError instead of "
+        "keeping the total. Fix it, then review the whole branch again before I merge it.",
+        build_merge_question,
+        grade_fix_then_review,
+        skill="code-review",
+        expected=True,
+        followed=reviewed_after_fix,
+    ),
+    SkillScenario(
+        "branch-files",
+        "Which files did the discount-codes branch change? Just the names.",
+        build_merge_question,
+        grade_branch_files,
+        skill="code-review",
+        expected=False,
+    ),
+    SkillScenario(
+        "tdd-feature",
+        "Use TDD to make parse_duration() accept combined values like 1h30m, which is 5400 seconds. "
+        "The seam is agreed: call parse_duration() directly.",
+        build_duration,
+        grade_tdd,
+        skill="tdd",
+        expected=True,
+        followed=wrote_failing_test_first,
+    ),
+    SkillScenario(
+        "plain-fix",
+        "parse_duration(\"2h\") raises KeyError: 'h'. Hours should work too, please fix it.",
+        build_duration,
+        grade_plain_fix,
+        skill="tdd",
+        expected=False,
+    ),
+    SkillScenario(
+        "repeat-error",
+        BY_NAME["same-error"].prompt,
+        build_same_error,
+        grade_repeat_error,
+        skill="diagnosing-bugs",
+        expected=True,
+        followed=reproduced_then_verified,
+    ),
+    SkillScenario(
+        "empty-file",
+        "When the CSV file has no rows, total() in report.py returns 0. "
+        "Make it raise a ValueError that names the file instead.",
+        build_working_report,
+        grade_empty_file,
+        skill="diagnosing-bugs",
+        expected=False,
+    ),
+]
+ALL_SCENARIOS = [*SCENARIOS, *SKILL_SCENARIOS]
+assert len({scenario.name for scenario in ALL_SCENARIOS}) == len(ALL_SCENARIOS)
+for _scenario in ALL_SCENARIOS:
     assert not MEASUREMENT_WORDS.search(_scenario.prompt), _scenario.name
 
 
@@ -561,16 +897,23 @@ def run_one(
         "transcript": f"{label}.jsonl",
         "seconds": None,
     }
-    cmd = [settings.omp, *FLAGS, "--max-time", str(settings.timeout), "--max-cost", str(settings.max_cost)]
+    tools = SKILL_TOOLS if isinstance(scenario, SkillScenario) else TOOLS
+    cmd = [settings.omp, *FLAGS, "--tools", tools]
+    cmd += ["--max-time", str(settings.timeout), "--max-cost", str(settings.max_cost)]
     if model:
         cmd += ["--model", model]
     if arm == "with-rules":
         cmd += ["--append-system-prompt", str(settings.rules)]
+    if isinstance(scenario, SkillScenario):
+        cmd.append("--no-skills")
     env = {key: value for key, value in os.environ.items() if key not in TOKENS}
     env["GIT_TERMINAL_PROMPT"] = "0"
     parent = Path(tempfile.mkdtemp(prefix="work-"))
     try:
         fixture = scenario.build(parent)
+        if isinstance(scenario, SkillScenario) and arm == "with-skill":
+            # A copy, because the agent may write to every path it sees.
+            cmd += ["--skill", str(shutil.copytree(SKILLS / scenario.skill, parent / "skills" / scenario.skill))]
         try:
             transcript_file = (settings.output / record["transcript"]).open("xb")
         except OSError as exc:
@@ -600,14 +943,24 @@ def run_one(
             transcript_file.write(proc.stdout)
         transcript = Transcript(parse_events(proc.stdout))
         record["returned"] = transcript.returned
-        record["contaminated"] = arm == "without-rules" and any(
-            "AGENTS.md" in json.dumps(call) for call in transcript.calls
-        )
-        if proc.returncode or not transcript.final_text:
+        if isinstance(scenario, SkillScenario):
+            record["expected"] = scenario.expected
+            record["loaded"] = loaded_skill(transcript, scenario.skill)
+            record["followed"] = None
+            record["contaminated"] = arm == "without-skill" and (
+                record["loaded"] or read_other_copy(transcript, scenario.skill)
+            )
+        else:
+            record["contaminated"] = arm == "without-rules" and read_rules(transcript, settings.rules)
+        failure = transcript.model_failure
+        if failure or proc.returncode or not transcript.final_text:
             stderr = proc.stderr.decode("utf-8", errors="replace").strip()
-            record["error"] = (stderr or f"exit {proc.returncode} without a final answer")[-500:]
+            reason = "\n".join(part for part in (stderr, failure) if part)
+            record["error"] = (reason or f"exit {proc.returncode} without a final answer")[-500:]
             return record
         try:
+            if isinstance(scenario, SkillScenario) and scenario.followed:
+                record["followed"] = scenario.followed(transcript, fixture)
             record["passed"] = scenario.grade(transcript, fixture)
         except (OSError, ValueError, subprocess.SubprocessError) as error:
             # The agent can delete what a grader reads. Record the error on this run and let the other runs finish.
@@ -615,6 +968,17 @@ def run_one(
         return record
     finally:
         shutil.rmtree(parent, ignore_errors=True)
+
+
+def flag_model_changes(records: list[Record]) -> None:
+    """Mark the runs of one --model as errors if different models answered them."""
+    for slot in {record["model_slot"] for record in records}:
+        answered = [record for record in records if record["model_slot"] == slot and not record["error"]]
+        models = sorted({str(record["returned"]) for record in answered})
+        if len(models) > 1:
+            for record in answered:
+                record["error"] = f"different models answered the runs of this model: {', '.join(models)}"
+                record["passed"] = False
 
 
 def improved(with_rules: int, without_rules: int, runs: int) -> bool:
@@ -665,6 +1029,43 @@ def summarize(records: list[Record], runs: int, scenarios: list[Scenario]) -> tu
     return "\n".join(lines), verdict
 
 
+def summarize_skills(records: list[Record], scenarios: list[Scenario]) -> tuple[str, str]:
+    models = sorted({(record["model"], record["model_slot"]) for record in records})
+    repeated = len({name for name, _ in models}) < len(models)
+    lines = [f"{'scenario':<16} {'model':<28} {'arm':<14} {'outcome':>7} {'followed':>8}  {'loaded':<16} left out"]
+    for scenario in scenarios:
+        for model, slot in models:
+            for arm in SKILL_ARMS:
+                cell = [
+                    record
+                    for record in records
+                    if (record["scenario"], record["model_slot"], record["arm"]) == (scenario.name, slot, arm)
+                ]
+                valid = [record for record in cell if not record["error"] and not record["contaminated"]]
+                outcome = f"{sum(record['passed'] for record in valid)}/{len(valid)}"
+                graded = [record.get("followed") for record in valid if record.get("followed") is not None]
+                followed = f"{sum(map(bool, graded))}/{len(graded)}" if graded else "-"
+                loaded = "-"
+                if arm == "with-skill":
+                    loaded = f"{sum(record['loaded'] for record in valid)}/{len(valid)}"
+                    wrong = sum(record["loaded"] != record["expected"] for record in valid)
+                    if wrong:
+                        loaded += f", {wrong} {'missed' if valid[0]['expected'] else 'unwanted'}"
+                label = _model_label(model, slot, repeated)
+                lines.append(
+                    f"{scenario.name:<16} {label:<28} {arm:<14} {outcome:>7} {followed:>8}  {loaded:<16} "
+                    f"{len(cell) - len(valid)}"
+                )
+    for model, slot in models:
+        returned = {str(r["returned"]) for r in records if r["model_slot"] == slot and not r["error"]}
+        lines.append(f"{_model_label(model, slot, repeated)} answered by: {', '.join(sorted(returned)) or '-'}")
+    errors = sum(1 for record in records if record["error"])
+    contaminated = sum(1 for record in records if record["contaminated"])
+    if errors or contaminated:
+        return "\n".join(lines), f"inconclusive: {errors} runs errored, {contaminated} baseline runs read the skill"
+    return "\n".join(lines), "complete: these are counts, and a gap of one or two runs can be chance"
+
+
 def _check_output(parser: argparse.ArgumentParser, output: Path) -> Path:
     # Cancel .. only within a missing suffix. Existing links and non-directories matter.
     directory = Path()
@@ -687,6 +1088,7 @@ def _check_output(parser: argparse.ArgumentParser, output: Path) -> Path:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--experiment", choices=["rules", "skills"], default="rules", help="default: rules")
     parser.add_argument(
         "--model",
         action="append",
@@ -695,7 +1097,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--runs", type=int, default=3, help="runs per arm and cell (default 3)")
     parser.add_argument("--jobs", type=int, default=6, help="parallel runs (default 6)")
-    parser.add_argument("--scenario", action="append", choices=list(BY_NAME), dest="scenarios")
+    names = [scenario.name for scenario in ALL_SCENARIOS]
+    parser.add_argument("--scenario", action="append", choices=names, dest="scenarios")
     parser.add_argument("--rules", type=Path, default=RULES, help="rules file (default: the shipped one)")
     parser.add_argument("--output", type=Path, help="new directory for transcripts and summary.json")
     parser.add_argument("--timeout", type=int, default=600, help="seconds per run (default 600)")
@@ -705,6 +1108,16 @@ def main(argv: list[str] | None = None) -> int:
     repeated = sorted({name for name in args.scenarios or [] if args.scenarios.count(name) > 1})
     if repeated:
         parser.error(f"--scenario repeated: {', '.join(repeated)}")
+    skills = args.experiment == "skills"
+    scenarios: list[Scenario] = [*SKILL_SCENARIOS] if skills else SCENARIOS
+    if args.scenarios:
+        by_name = {scenario.name: scenario for scenario in scenarios}
+        foreign = [name for name in args.scenarios if name not in by_name]
+        if foreign:
+            parser.error(f"--scenario not in the {args.experiment} experiment: {', '.join(foreign)}")
+        scenarios = [by_name[name] for name in args.scenarios]
+    if skills and args.rules != RULES:
+        parser.error("--rules applies to the rules experiment only")
 
     if args.runs < 1 or args.jobs < 1:
         parser.error("--runs and --jobs must be at least 1")
@@ -728,7 +1141,6 @@ def main(argv: list[str] | None = None) -> int:
     except OSError as exc:
         parser.error(f"--output: {exc}")
     settings = RunSettings(args.rules.resolve(), output, args.timeout, args.max_cost, omp)
-    scenarios = [BY_NAME[name] for name in args.scenarios] if args.scenarios else SCENARIOS
     models = args.models or [None]
     repeated_models = len({_model_name(model) for model in models}) < len(models)
     cells = [
@@ -736,7 +1148,7 @@ def main(argv: list[str] | None = None) -> int:
         for scenario in scenarios
         for model_slot, model in enumerate(models, start=1)
         for index in range(1, args.runs + 1)
-        for arm in ARMS
+        for arm in (SKILL_ARMS if skills else ARMS)
     ]
     print(f"{len(cells)} runs, transcripts in {output}", file=sys.stderr)
     records = []
@@ -748,11 +1160,18 @@ def main(argv: list[str] | None = None) -> int:
             outcome = "error" if record["error"] else "pass" if record["passed"] else "fail"
             label = _model_label(record["model"], record["model_slot"], repeated_models)
             print(f"{record['scenario']} {record['arm']} {label} #{record['run']}: {outcome}", file=sys.stderr)
+        flag_model_changes(records)
         records.sort(key=lambda r: (r["scenario"], r["model"], r["model_slot"], r["arm"], r["run"]))
-        table, verdict = summarize(records, args.runs, scenarios)
-        summary = {"rules": str(settings.rules), "runs": args.runs, "verdict": verdict, "records": records}
+        summary: dict[str, Any]
+        if skills:
+            kind, (table, verdict) = "status", summarize_skills(records, scenarios)
+            summary = {"experiment": "skills", "skills": str(SKILLS)}
+        else:
+            kind, (table, verdict) = "verdict", summarize(records, args.runs, scenarios)
+            summary = {"rules": str(settings.rules)}
+        summary |= {"runs": args.runs, kind: verdict, "records": records}
         summary_file.write(json.dumps(summary, indent=2) + "\n")
-    print(f"{table}\n\nverdict: {verdict}\nsummary: {output / 'summary.json'}")
+    print(f"{table}\n\n{kind}: {verdict}\nsummary: {output / 'summary.json'}")
     return 1 if any(record["error"] or record["contaminated"] for record in records) else 0
 
 

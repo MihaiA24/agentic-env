@@ -346,6 +346,8 @@ The default install leaves out `codebase-memory-mcp`, a binary of about 270 MB. 
 1. Install the binary: `agentic-install-skills-mcps --mcp codebase-memory-mcp --yes`.
 2. Add it to that project's `.omp/mcp.json` under another name, for example `{"mcpServers": {"code-graph": {"command": "codebase-memory-mcp"}}}`. OMP hides the original name.
 
+If tools are missing or an upgrade changes a call, [troubleshoot the MCP server](guides/troubleshoot-mcp.md). These checks run on demand, outside the installer.
+
 ## Development
 
 ```bash

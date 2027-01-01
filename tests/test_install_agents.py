@@ -472,6 +472,43 @@ class InstallAgentsTests(unittest.TestCase):
         self.assertEqual([row.value for row in rows if row.checked], ["omp"])
 
 
+class WebToolTests(unittest.TestCase):
+    def test_selected_tools_run_once_without_installing_agents_even_after_failure(self) -> None:
+        with (
+            patch.object(install_agents, "interactive", return_value=True),
+            patch.object(install_agents, "_install_omp") as omp,
+            patch.object(install_agents, "_install_obscura", return_value=False) as obscura,
+            patch.object(install_agents, "_install_scrapling", return_value=True) as scrapling,
+        ):
+            self.assertEqual(install_agents.main(["--tool", "obscura", "--tool", "scrapling", "--tool", "obscura"]), 1)
+            omp.assert_not_called()
+            obscura.assert_called_once()
+            scrapling.assert_called_once()
+
+    def test_default_and_all_never_manage_installed_web_tools(self) -> None:
+        with (
+            patch.object(install_agents, "cmd_exists", return_value=True),
+            patch.object(install_agents, "_install_omp", return_value=True),
+            patch.object(install_agents, "_install_claude", return_value=True),
+            patch.object(install_agents, "_install_codex", return_value=True),
+            patch.object(install_agents, "_install_obscura") as obscura,
+            patch.object(install_agents, "_install_scrapling") as scrapling,
+        ):
+            for selection in ("--defaults", "--all"):
+                self.assertEqual(install_agents.main([selection, "--update", "--yes"]), 0)
+            obscura.assert_not_called()
+            scrapling.assert_not_called()
+
+    def test_orphan_worker_is_not_overwritten(self) -> None:
+        with tempfile.TemporaryDirectory() as home, patch.dict(os.environ, {"HOME": home, "PATH": ""}):
+            worker = Path(home) / ".local" / "bin" / "obscura-worker"
+            worker.parent.mkdir(parents=True)
+            worker.write_bytes(b"personal copy")
+            self.assertEqual(install_agents.main(["--tool", "obscura", "--yes"]), 1)
+            self.assertEqual(worker.read_bytes(), b"personal copy")
+            self.assertFalse((worker.parent / "obscura").exists())
+
+
 class DesktopClientTests(unittest.TestCase):
     """Public CLI against an isolated stand-in for the Homebrew boundary."""
 

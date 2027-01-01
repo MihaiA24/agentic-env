@@ -26,6 +26,8 @@ HERMES_TAG: Final[str] = "v2026.8.31"
 OMP_VERSION: Final[str] = "19.3.0"
 OPENAI_CODEX_PACKAGE: Final[str] = "@openai/codex@latest"
 CODEBASE_MEMORY_VERSION: Final[str] = "0.9.0"
+OBSCURA_VERSION: Final[str] = "0.3.0"
+SCRAPLING_VERSION: Final[str] = "0.5.4"
 # lean-ctx is Rejected (ADR-0009). Reinstall pointer if semantic search need ever
 # fires: https://github.com/yvgude/lean-ctx v3.10.0 or newer — never 3.9.x (lossy
 # read-path default).
@@ -49,6 +51,27 @@ OMP_RELEASES_URL: Final[str] = "https://github.com/can1357/oh-my-pi/releases"
 CLAUDE_INSTALL_URL: Final[str] = "https://claude.ai/install.sh"
 CLAUDE_INSTALL_SHA256: Final[str] = "2c5506d110560bf618bbe88f678f2c2a0047c86a9c6585fc84976120b1de0b44"
 
+
+# Standard render builds include both the CLI and its sibling scrape worker.
+OBSCURA_RELEASE_BASE: Final[str] = f"https://github.com/h4ckf0r0day/obscura/releases/download/v{OBSCURA_VERSION}"
+OBSCURA_ARCHIVES: Final[dict[tuple[str, str], tuple[str, str]]] = {
+    ("darwin", "amd64"): (
+        "obscura-x86_64-macos.tar.gz",
+        "5f3f756a7c8f576179527db4f748bc995a9e1239851e52d192dde985e17b35ec",
+    ),
+    ("darwin", "arm64"): (
+        "obscura-aarch64-macos.tar.gz",
+        "74a613f48712f0d2668599d71819db5087e86e23617b4f4c4fbb498d71d606c8",
+    ),
+    ("linux", "amd64"): (
+        "obscura-x86_64-linux.tar.gz",
+        "ec768f4ebe0148c32985e62114397a86974691e9f0364d14b24057aab4df1bdd",
+    ),
+    ("linux", "arm64"): (
+        "obscura-aarch64-linux.tar.gz",
+        "36175040350220dcb4b73624b5b056aa975b6fcb4a455f1e58ace0bcf7366082",
+    ),
+}
 
 CODEBASE_MEMORY_RELEASE_BASE: Final[str] = (
     f"https://github.com/DeusData/codebase-memory-mcp/releases/download/v{CODEBASE_MEMORY_VERSION}"

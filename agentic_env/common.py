@@ -2,9 +2,9 @@
 
 import contextlib
 import hashlib
-import io
 import json
 import os
+import platform
 import re
 import shutil
 import stat
@@ -298,48 +298,47 @@ def run_remote_script(
     return True
 
 
-def install_pinned_binary_archive(
-    *, label: str, binary: str, url: str, expected_sha256: str, timeout_sec: int = 60
-) -> bool:
-    """Install one checksum-pinned binary from a release tarball."""
-    try:
-        with verified_download(url, expected_sha256, timeout_sec) as source:
-            payload = source.read_bytes()
-    except Exception as exc:  # noqa: BLE001 — Download and cache failures are installer failures.
-        warn(f"{label}: failed to download release: {exc}")
-        return False
+def release_platform() -> tuple[str, str] | None:
+    system = platform.system().lower()
+    machine = platform.machine().lower()
+    architecture = {"x86_64": "amd64", "amd64": "amd64", "arm64": "arm64", "aarch64": "arm64"}.get(machine)
+    if system not in {"darwin", "linux"} or architecture is None:
+        warn(f"Unsupported platform: {system}/{machine}")
+        return None
+    return system, architecture
 
+
+def install_pinned_binary_archive(
+    *, label: str, binaries: tuple[str, ...], url: str, expected_sha256: str, timeout_sec: int = 60
+) -> bool:
+    """Stage every requested executable before publishing any of them."""
     install_dir = Path.home() / ".local" / "bin"
-    install_dir.mkdir(parents=True, exist_ok=True)
-    destination = install_dir / binary
-    temporary: str | None = None
     try:
-        with tarfile.open(fileobj=io.BytesIO(payload), mode="r:gz") as archive:
-            members = [
-                member
-                for member in archive.getmembers()
-                if member.isfile() and PurePosixPath(member.name).name == binary
-            ]
-            if len(members) != 1:
-                warn(f"{label}: release archive must contain exactly one {binary} binary")
-                return False
-            stream = archive.extractfile(members[0])
-            if stream is None:
-                warn(f"{label}: cannot read {binary} from release archive")
-                return False
-            fd, temporary = tempfile.mkstemp(prefix=f".{binary}.", dir=install_dir)
-            with os.fdopen(fd, "wb") as target:
-                shutil.copyfileobj(stream, target)
-        os.chmod(temporary, 0o755)
-        os.replace(temporary, destination)
-        temporary = None
-    except Exception as exc:  # noqa: BLE001 — Keep the archive installer diagnostic and cleanup.
+        install_dir.mkdir(parents=True, exist_ok=True)
+        with (
+            verified_download(url, expected_sha256, timeout_sec) as source,
+            tarfile.open(source, mode="r|gz") as archive,
+            tempfile.TemporaryDirectory(dir=install_dir) as staging,
+        ):
+            for member in archive:
+                name = PurePosixPath(member.name).name
+                if not member.isfile() or name not in binaries:
+                    continue
+                stream = archive.extractfile(member)
+                if stream is None:
+                    raise ValueError(f"cannot read {name} from release archive")
+                staged = Path(staging) / name
+                with stream, staged.open("xb") as target:
+                    shutil.copyfileobj(stream, target)
+                staged.chmod(0o755)
+            for name in binaries:
+                if not (Path(staging) / name).is_file():
+                    raise ValueError(f"release archive is missing {name}")
+            for name in binaries:
+                os.replace(Path(staging) / name, install_dir / name)
+    except Exception as exc:  # noqa: BLE001 — Download and archive failures are installer failures.
         warn(f"{label}: failed to install release: {exc}")
         return False
-    finally:
-        if temporary is not None:
-            with contextlib.suppress(OSError):
-                os.remove(temporary)
 
     return True
 

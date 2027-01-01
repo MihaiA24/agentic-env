@@ -24,7 +24,7 @@ agentic-bootstrap
 | Command | Purpose |
 |---|---|
 | `agentic-bootstrap` | Install or update agents and skills, configure, then run doctor |
-| `agentic-install-agents` | Install OMP. Opt into Codex, Claude Code, Hermes or, on macOS, T3 Code and PyCharm. |
+| `agentic-install-agents` | Install OMP. Opt into Codex, Claude Code, Hermes, web tools or, on macOS, T3 Code and PyCharm. |
 | `agentic-install-skills-mcps` | Install selected skills and MCP tooling |
 | `agentic-configure-agent-mcps` | Add missing managed entries; report existing drift |
 | `agentic-configure-acp` | Copy ACP JSON or add OMP to PyCharm/T3 Code without replacing existing settings |
@@ -46,6 +46,19 @@ Bootstrap then converges the skills using the [skills lock](#refresh-skills-on-a
 Optional desktop clients: `agentic-install-agents --client t3code --client pycharm --yes` uses existing Homebrew on macOS. Desktop picker rows start unchecked and `--all` alone excludes them. Then run `agentic-configure-acp --client t3code --client pycharm` separately; see the [ACP guide](guides/omp-acp.md) for other platforms and prerequisites.
 
 For automation, completed `agentic-bootstrap --summary-format json` runs emit one JSON document on stdout and send progress, including child-process output, to stderr. Add `--dry-run` to report the plan without executing it. Each phase records its arguments, requested/executed/skipped state, skip reason, error and duration; an install phase's error names the agents, skill packs or tools that failed. Status is `failed` (exit 1) after any returned or raised phase failure, `partial` (exit 0) when some phases were skipped, or `ok` (exit 0); an all-skipped run is `ok`. Ctrl-C stops the workflow and still prints the report: the current phase is `interrupted`, later ones are `not run`, and the exit code is 130. Argument errors may exit without a JSON report.
+
+### Optional web tools
+
+Install either command for your user account, or repeat `--tool` to install both:
+
+```bash
+agentic-install-agents --tool obscura --tool scrapling --yes
+```
+
+Both picker rows start unchecked. `--defaults`, `--all` and unattended bootstrap leave these tools alone. Neither tool changes project dependencies, registers an MCP server or replaces OMP's browser.
+
+- [Obscura](https://github.com/h4ckf0r0day/obscura) runs JavaScript. The installer verifies the release checksum and installs `obscura` and `obscura-worker` together in `~/.local/bin` on macOS and Linux (arm64 or x86-64). Put that directory on `PATH`. Try `obscura fetch https://docs.python.org/3/library/abc.html --dump markdown --quiet`.
+- [Scrapling](https://github.com/D4Vinci/Scrapling) extracts selected HTML into Markdown. The installer uses `uv tool install` with the `rag` extra, without downloading a browser. Put the directory printed by `uv tool dir --bin` on `PATH`. Try `scrapling extract get https://docs.python.org/3/library/abc.html abc.md --css-selector h1`.
 
 ### Skills
 

@@ -1,4 +1,4 @@
-"""Install agent CLIs and opt-in desktop ACP clients."""
+"""Install agent CLIs, opt-in desktop ACP clients and web tools."""
 
 from __future__ import annotations
 
@@ -24,9 +24,11 @@ from .common import (
     cmd_version_at_least,
     fetch_url,
     info,
+    install_pinned_binary_archive,
     interactive,
     is_valid_sha256,
     ok,
+    release_platform,
     run,
     run_remote_script,
     set_verbose,
@@ -44,8 +46,12 @@ from .stack_metadata import (
     HERMES_INSTALL_SHA256,
     HERMES_INSTALL_URL,
     HERMES_TAG,
+    OBSCURA_ARCHIVES,
+    OBSCURA_RELEASE_BASE,
+    OBSCURA_VERSION,
     OMP_RELEASES_URL,
     OPENAI_CODEX_PACKAGE,
+    SCRAPLING_VERSION,
     STACK_VERSION_FLOORS,
 )
 
@@ -369,9 +375,76 @@ def _install_desktop_client(client: str) -> bool:
     return True
 
 
+def _install_obscura() -> bool:
+    existing = shutil.which("obscura")
+    if existing:
+        worker = Path(existing).resolve().with_name("obscura-worker")
+        if cmd_version_at_least(existing, OBSCURA_VERSION) and worker.is_file() and os.access(worker, os.X_OK):
+            skip("Obscura: CLI and worker already installed")
+            return True
+        warn(f"Obscura: update {escape(existing)} to {OBSCURA_VERSION} or newer with its matching obscura-worker")
+        return False
+
+    host = release_platform()
+    if host is None:
+        return False
+    directory = Path.home() / ".local" / "bin"
+    binaries = ("obscura-worker", "obscura")
+    for name in binaries:
+        path = directory / name
+        if path.exists() or path.is_symlink():
+            warn(f"Obscura: refusing to replace {escape(str(path))}; check your installation and PATH")
+            return False
+    archive, checksum = OBSCURA_ARCHIVES[host]
+    info("Installing Obscura and its scrape worker...")
+    if not install_pinned_binary_archive(
+        label="Obscura",
+        binaries=binaries,
+        url=f"{OBSCURA_RELEASE_BASE}/{archive}",
+        expected_sha256=checksum,
+        timeout_sec=120,
+    ):
+        return False
+    if not _is_first_on_path("Obscura", directory / "obscura"):
+        return False
+    if not cmd_version_at_least("obscura", OBSCURA_VERSION):
+        warn("Obscura: installed command failed its version check")
+        return False
+    ok("Obscura: installed")
+    return True
+
+
+def _install_scrapling() -> bool:
+    if not cmd_exists("uv"):
+        warn("Scrapling: uv is required for an isolated tool installation")
+        return False
+    try:
+        directory = subprocess.run(
+            ["uv", "tool", "dir", "--bin"], capture_output=True, text=True, check=True, timeout=30
+        ).stdout.rstrip("\n")
+        if not os.path.isabs(directory):
+            warn("Scrapling: `uv tool dir --bin` printed no absolute path")
+            return False
+        installed = Path(directory) / "scrapling"
+        if cmd_exists("scrapling") and not _is_first_on_path("Scrapling", installed):
+            return False
+        info("Installing Scrapling with Markdown extraction via uv...")
+        run(["uv", "tool", "install", f"scrapling[rag]>={SCRAPLING_VERSION}"])
+    except (OSError, subprocess.SubprocessError) as exc:
+        warn(f"Scrapling: uv installation failed: {escape(str(exc))}")
+        return False
+    if not _is_first_on_path("Scrapling", installed):
+        return False
+    if not cmd_version_at_least("scrapling", SCRAPLING_VERSION):
+        warn("Scrapling: installed command failed its version check")
+        return False
+    ok("Scrapling: installed")
+    return True
+
+
 def _parse(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Install OMP. Codex, Claude Code, Hermes and desktop ACP clients are opt-in."
+        description="Install OMP. Other agents, desktop ACP clients and web tools are opt-in."
     )
     selection = parser.add_mutually_exclusive_group()
     selection.add_argument(
@@ -382,13 +455,19 @@ def _parse(argv: list[str]) -> argparse.Namespace:
     selection.add_argument(
         "--all",
         action="store_true",
-        help="Install OMP, Codex and Claude Code without prompting (Hermes and desktop clients remain opt-in)",
+        help="Install OMP, Codex and Claude Code (Hermes, desktop clients and web tools remain opt-in)",
     )
     parser.add_argument(
         "--client",
         action="append",
         choices=tuple(_DESKTOP_CLIENTS),
         help="Install a desktop client on macOS via Homebrew; repeat for both. Does not configure ACP",
+    )
+    parser.add_argument(
+        "--tool",
+        action="append",
+        choices=("obscura", "scrapling"),
+        help="Install a user-wide web CLI; repeat for both. Does not configure MCP or change the browser",
     )
     parser.add_argument(
         "--update",
@@ -429,15 +508,18 @@ def main(argv: list[str] | None = None) -> int:
         (optional_cli("claude", "Claude Code"), lambda yes: _install_claude(yes, update=args.update)),
         (Option("t3code", "T3 Code desktop (macOS/Homebrew)"), lambda _: _install_desktop_client("t3code")),
         (Option("pycharm", "PyCharm desktop (macOS/Homebrew)"), lambda _: _install_desktop_client("pycharm")),
+        (Option("obscura", "Obscura (headless browser and scrape worker)"), lambda _: _install_obscura()),
+        (Option("scrapling", "Scrapling (HTML to Markdown via uv)"), lambda _: _install_scrapling()),
     ]
     rows = [option for option, _ in installers]
     if args.defaults or args.all:
         picked = [option.value for option in rows if option.checked]
-    elif args.client or non_interactive:
+    elif args.client or args.tool or non_interactive:
         picked = []
     else:
-        picked = choose("Select agents and desktop clients to install", rows)
+        picked = choose("Select agents, desktop clients and web tools to install", rows)
     picked.extend(args.client or [])
+    picked.extend(args.tool or [])
 
     ok_all = True
     for option, installer in installers:

@@ -91,13 +91,37 @@ class StackMetadataTests(unittest.TestCase):
         ):
             assert install_pinned_binary_archive(
                 label="tool",
-                binary="tool",
+                binaries=("tool",),
                 url="https://example.invalid/tool.tar.gz",
                 expected_sha256=hashlib.sha256(payload).hexdigest(),
             )
             installed = Path(home) / ".local" / "bin" / "tool"
             assert installed.read_bytes() == binary_data
             assert installed.stat().st_mode & 0o111
+
+    def test_incomplete_or_duplicate_archive_does_not_replace_either_executable(self) -> None:
+        with tempfile.TemporaryDirectory() as home, patch.object(Path, "home", return_value=Path(home)):
+            directory = Path(home) / ".local" / "bin"
+            directory.mkdir(parents=True)
+            (directory / "worker").write_bytes(b"keep")
+            for members in (("worker",), ("worker", "cli", "other/cli")):
+                archive_data = io.BytesIO()
+                with tarfile.open(fileobj=archive_data, mode="w:gz") as archive:
+                    for member in members:
+                        archive.addfile(tarfile.TarInfo(member))
+                payload = archive_data.getvalue()
+                with (
+                    self.subTest(members=members),
+                    patch("agentic_env.common.urllib.request.urlopen", return_value=io.BytesIO(payload)),
+                ):
+                    assert not install_pinned_binary_archive(
+                        label="tool",
+                        binaries=("worker", "cli"),
+                        url="https://example.invalid/tool.tar.gz",
+                        expected_sha256=hashlib.sha256(payload).hexdigest(),
+                    )
+                    assert (directory / "worker").read_bytes() == b"keep"
+                    assert not (directory / "cli").exists()
 
 
 if __name__ == "__main__":

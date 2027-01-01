@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import platform
 import re
 import shlex
 import shutil
@@ -30,6 +29,7 @@ from .common import (
     install_pinned_binary_archive,
     interactive,
     ok,
+    release_platform,
     run,
     set_verbose,
     skip,
@@ -599,16 +599,6 @@ def _should_install_mcp(binary: str, label: str, non_interactive: bool) -> bool:
     return True
 
 
-def _platform_key() -> tuple[str, str] | None:
-    system = platform.system().lower()
-    machine = platform.machine().lower()
-    architecture = {"x86_64": "amd64", "amd64": "amd64", "arm64": "arm64", "aarch64": "arm64"}.get(machine)
-    if system not in {"darwin", "linux"} or architecture is None:
-        warn(f"Unsupported platform: {system}/{machine}")
-        return None
-    return system, architecture
-
-
 def _is_npm_permission_error(exc: subprocess.CalledProcessError) -> bool:
     message = (exc.stderr or "") + (exc.stdout or "")
     lower = message.lower()
@@ -913,7 +903,7 @@ def _install_agentmemory(non_interactive: bool, *, update: bool = False) -> bool
 def _install_codebase_memory(with_ui: bool, non_interactive: bool) -> bool:
     if not _should_install_mcp("codebase-memory-mcp", "codebase-memory-mcp", non_interactive):
         return True
-    platform_key = _platform_key()
+    platform_key = release_platform()
     if platform_key is None:
         return False
     archive_name, checksum = CODEBASE_MEMORY_ARCHIVES[(*platform_key, with_ui)]
@@ -921,7 +911,7 @@ def _install_codebase_memory(with_ui: bool, non_interactive: bool) -> bool:
     info("Installing codebase-memory-mcp...")
     if not install_pinned_binary_archive(
         label="codebase-memory-mcp",
-        binary="codebase-memory-mcp",
+        binaries=("codebase-memory-mcp",),
         url=f"{CODEBASE_MEMORY_RELEASE_BASE}/{archive_name}",
         expected_sha256=checksum,
     ):

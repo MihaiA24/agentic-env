@@ -24,7 +24,7 @@ agentic-bootstrap
 | Command | Purpose |
 |---|---|
 | `agentic-bootstrap` | Install or update agents and skills, configure, then run doctor |
-| `agentic-install-agents` | Install OMP, Codex and Claude Code; opt-in Hermes, and T3 Code/PyCharm on macOS |
+| `agentic-install-agents` | Install OMP and Codex. Opt into Claude Code, Hermes or, on macOS, T3 Code and PyCharm. |
 | `agentic-install-skills-mcps` | Install selected skills and MCP tooling |
 | `agentic-configure-agent-mcps` | Add missing managed entries; report existing drift |
 | `agentic-configure-acp` | Copy ACP JSON or add OMP to PyCharm/T3 Code without replacing existing settings |
@@ -37,7 +37,11 @@ Run on a terminal without selection flags, `agentic-install-agents` and `agentic
 
 `--yes` uses the flags as given without prompting. Without a terminal no picker can open, so pass flags.
 
-`agentic-bootstrap` handles a new host and an existing one. It updates OMP, Codex and Claude Code and skips any already current: an installed OMP or Claude Code runs `omp update` or `claude update` (Claude follows its configured release channel), and Codex reinstalls unless it is at or above both npm's latest release and the reviewed version. An updater that cannot update its install, such as a Nix-managed OMP, may leave it in place; the run fails when the updater fails or the install ends below the reviewed version. It also fails when a freshly installed OMP or Codex is not the `omp` or `codex` that `PATH` runs; it never removes the other one. It then converges the skills using the [skills lock](#refresh-skills-on-an-existing-omp-host). It updates a global `skills` binary and the [agent rules](#agent-rules), removes unchanged OMP-excluded and retired descriptors that `agentic-env` installed (the old `ponytail` stub that shadowed the pack skill), and ends with the doctor. It neither installs nor updates the opt-in tools: [Hermes and its `agentmemory` provider](#opt-in-hermes), and [`codebase-memory-mcp`](#opt-in-code-graph). Use `--configure-no-skills` to skip both adding and removing descriptors. `agentic-bootstrap --yes` never prompts, so missing roster skills stay unoffered. `agentic-bootstrap --interactive` lets its two install phases open their pickers instead of converging.
+`agentic-bootstrap` installs OMP and Codex. **Claude Code is optional.** Select it in `agentic-install-agents` to install it. For automation, `agentic-install-agents --all --yes` includes Claude Code, while `--defaults --yes` installs only OMP and Codex. The skill targets are independent of CLI selection.
+
+On an existing host, bootstrap runs `omp update` and, only if `claude` is on `PATH`, `claude update` on its configured release channel. Codex reinstalls unless it is at or above both npm's latest release and the reviewed version. An updater that cannot update its install, such as a Nix-managed OMP, may leave it in place. The run fails when the updater fails or the install ends below the reviewed version. It also fails when a freshly installed OMP or Codex is not the `omp` or `codex` that `PATH` runs. It never removes the other one.
+
+Bootstrap then converges the skills using the [skills lock](#refresh-skills-on-an-existing-omp-host). It updates a global `skills` binary and the [agent rules](#agent-rules), removes unchanged OMP-excluded and retired descriptors that `agentic-env` installed (the old `ponytail` stub that shadowed the pack skill), and ends with the doctor. It neither installs nor updates [Hermes and its `agentmemory` provider](#opt-in-hermes) or [`codebase-memory-mcp`](#opt-in-code-graph). Use `--configure-no-skills` to skip both adding and removing descriptors. `agentic-bootstrap --yes` never prompts, so missing roster skills stay unoffered. `agentic-bootstrap --interactive` lets its two install phases open their pickers instead of converging.
 
 Optional desktop clients: `agentic-install-agents --client t3code --client pycharm --yes` uses existing Homebrew on macOS. Desktop picker rows start unchecked and `--all` alone excludes them. Then run `agentic-configure-acp --client t3code --client pycharm` separately; see the [ACP guide](guides/omp-acp.md) for other platforms and prerequisites.
 
@@ -506,8 +510,8 @@ AGENTIC_CI_CACHE_ROOT="$HOME/.cache/agentic-env/local-ci-empty-$(date +%s)" ./lo
 ```
 
 A warm-cache pass is **not** proof of cold-network availability. OMP's latest
-redirect/checksum metadata, npm floating selectors and Claude's floating,
-hash-pinned installer still resolve normally. Standalone `clean-acceptance.sh`
+redirect/checksum metadata and npm floating selectors still resolve normally.
+The hash-pinned Claude installer runs only on opt-in. Standalone `clean-acceptance.sh`
 keeps disposable caches unless `AGENTIC_ACCEPTANCE_CACHE` explicitly names a
 target directory.
 

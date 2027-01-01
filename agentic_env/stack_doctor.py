@@ -3,7 +3,8 @@
 Mandatory checks cover the OMP-primary layer (DECISIONS_AI_TOOLING.md "Live
 wiring"): any failure exits 1 and names the corrective command. Claude Code and
 Codex are installed agents (CLI + skills, no managed config) and get a binary
-check that only warns. Hermes, its agentmemory provider and codebase-memory-mcp
+check that only warns. Claude Code is checked only when on PATH.
+Hermes, its agentmemory provider and codebase-memory-mcp
 are opt-in: they are checked, as warnings, only when Hermes is on PATH, or for
 codebase-memory-mcp when the binary itself is. Binary checks are floors: at or
 above STACK_VERSION_FLOORS passes, below fails.
@@ -25,8 +26,6 @@ from . import configure_agent_mcps as cfg
 from . import install_skills_mcps
 from .common import cmd_exists, cmd_version_at_least, console, load_json_object
 from .stack_metadata import STACK_VERSION_FLOORS
-
-SECONDARY_AGENTS = ("claude", "codex")
 
 FIX_CONFIGURE = "agentic-configure-agent-mcps --yes"
 FIX_BOOTSTRAP = "agentic-bootstrap"
@@ -330,7 +329,9 @@ def run_checks() -> list[Check]:
     checks.extend(_check_agent_config())
     checks.extend(_check_agent_rules())
     checks.extend(_check_skills())
-    checks.extend(_check_binary(name, fix=FIX_BOOTSTRAP, mandatory=False) for name in SECONDARY_AGENTS)
+    checks.append(_check_binary("codex", fix=FIX_BOOTSTRAP, mandatory=False))
+    if cmd_exists("claude"):
+        checks.append(_check_binary("claude", fix=FIX_BOOTSTRAP, mandatory=False))
     # Opt-in: checked where it is installed, or where Hermes needs it.
     if cmd_exists("codebase-memory-mcp") or cmd_exists("hermes"):
         checks.append(_check_binary("codebase-memory-mcp", fix=FIX_CODEBASE_MEMORY, mandatory=False))

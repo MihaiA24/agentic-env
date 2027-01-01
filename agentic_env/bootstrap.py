@@ -59,8 +59,8 @@ def _parse(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
             "Install or update the agent CLIs and skills, wire them, then run the doctor.\n"
-            "A new host gets OMP, Codex, Claude Code and the --skill-profile packs;\n"
-            "an existing host gets the latest CLIs, refreshes the roster skills it has, is\n"
+            "A new host gets OMP, Codex and the --skill-profile packs. An existing host\n"
+            "also updates Claude Code if installed, refreshes the roster skills it has, is\n"
             "offered each missing roster skill until declined or installed, and loses\n"
             "dropped skills nobody edited. Update this package first: git pull && uv tool install --force ."
         )
@@ -188,7 +188,7 @@ def _bootstrap_plan(args: argparse.Namespace) -> list[BootstrapPhase] | None:
             manifest = install_skills_mcps.load_skill_manifest(install_skills_mcps.SKILL_PACK_CONFIG_PATH)
             if manifest is None or manifest.profile(args.skill_profile) is None:
                 return None
-        install_args = ["--all", "--update", "--yes"]
+        install_args = ["--defaults", "--update", "--yes"]
         # Both MCP servers are opt-in: only Hermes, itself opt-in, registers them.
         skill_args = ["--converge", "--agent-rules"]
         skill_args.extend(["--skill-profile", args.skill_profile])

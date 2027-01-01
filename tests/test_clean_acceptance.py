@@ -319,8 +319,10 @@ class ChecksOnlyTests(unittest.TestCase):
                 "TMPDIR": str(home),
                 "SKIP_INSTALL": "1",
             }
-            for drift_exit in ("0", "1", "2"):
-                with self.subTest(drift_exit=drift_exit):
+            for drift_exit, with_claude in (("0", True), ("0", False), ("1", False), ("2", False)):
+                with self.subTest(drift_exit=drift_exit, with_claude=with_claude):
+                    if not with_claude:
+                        (binaries / "claude").unlink(missing_ok=True)
                     result = subprocess.run(
                         ["/bin/sh", str(WRAPPER.with_name("docker-smoke-test.sh"))],
                         env={**env, "DRIFT_EXIT": drift_exit},

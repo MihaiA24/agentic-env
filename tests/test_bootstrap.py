@@ -35,7 +35,7 @@ class BootstrapTests(unittest.TestCase):
         result = bootstrap.main([])
 
         self.assertEqual(result, 0)
-        agents_main.assert_called_once_with(["--all", "--update", "--yes"])
+        agents_main.assert_called_once_with(["--defaults", "--update", "--yes"])
         skills_main.assert_called_once_with(
             [
                 "--converge",
@@ -192,7 +192,7 @@ class BootstrapTests(unittest.TestCase):
         self.assertTrue(summary["dry_run"])
         phases = {phase["name"]: phase for phase in summary["phases"]}
         self.assertEqual(list(phases), ["install-agents", "install-skills", "configure", "doctor"])
-        self.assertEqual(phases["install-agents"]["argv"], ["--all", "--update", "--yes"])
+        self.assertEqual(phases["install-agents"]["argv"], ["--defaults", "--update", "--yes"])
         self.assertEqual(
             [(p["requested"], p["executed"], p["skipped"]) for p in summary["phases"]],
             [(True, False, False)] * 3 + [(False, False, True)],

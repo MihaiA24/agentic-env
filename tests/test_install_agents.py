@@ -362,6 +362,19 @@ class UpdateTests(unittest.TestCase):
     def calls(self) -> list[str]:
         return self.log.read_text().splitlines() if self.log.exists() else []
 
+    def test_default_update_only_updates_claude_when_already_installed(self) -> None:
+        for name in ("omp", "codex", "npm"):
+            self.fake(name, "99.0.0")
+        args = ["--defaults", "--update", "--yes"]
+        self.assertEqual(install_agents.main(args), 0)
+        self.remote_script.assert_not_called()
+        self.assertIn("omp update", self.calls())
+
+        self.fake("claude", "99.0.0")
+        self.assertEqual(install_agents.main(args), 0)
+        self.assertIn("claude update", self.calls())
+        self.remote_script.assert_not_called()
+
     def test_installed_omp_and_claude_run_their_own_update(self) -> None:
         for name, install, fresh_install in (
             ("omp", install_agents._install_omp, self.release),
@@ -449,7 +462,7 @@ class InstallAgentsTests(unittest.TestCase):
         self.assertEqual(install_agents.main([]), 0)
         hermes.assert_called_once()
         rows = choose.call_args.args[1]
-        self.assertEqual([row.value for row in rows if row.checked], ["omp", "codex", "claude"])
+        self.assertEqual([row.value for row in rows if row.checked], ["omp", "codex"])
 
 
 class DesktopClientTests(unittest.TestCase):

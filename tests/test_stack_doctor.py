@@ -407,14 +407,23 @@ memory:
         self.assertIn("TODO secondary: codebase-memory-mcp on PATH", output)
         self.assertIn(stack_doctor.FIX_HERMES_WIRING, " ".join(output.split()))
 
+    def test_installed_claude_below_floor_still_warns(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            host = _Host(Path(temp_dir))
+            with host.patched(), patch.object(stack_doctor, "cmd_version_at_least", lambda name, _: name != "claude"):
+                warnings = [check for check in stack_doctor.run_checks() if not check.ok]
+            self.assertEqual([check.name for check in warnings], ["claude on PATH"])
+            self.assertFalse(warnings[0].mandatory)
+
     def test_host_without_opt_in_tools_gets_no_findings_about_them(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             host = _Host(Path(temp_dir))
             host.hermes_config.unlink()
-            code, output = _run(host, missing_commands=("hermes", "agentmemory", "codebase-memory-mcp"))
+            code, output = _run(host, missing_commands=("claude", "hermes", "agentmemory", "codebase-memory-mcp"))
         self.assertEqual(code, 0)
         self.assertIn("(0 secondary warning(s))", output)
         self.assertNotIn("hermes", output)
+        self.assertNotIn("claude", output)
 
 
 if __name__ == "__main__":

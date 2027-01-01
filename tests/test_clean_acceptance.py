@@ -319,8 +319,11 @@ class ChecksOnlyTests(unittest.TestCase):
                 "TMPDIR": str(home),
                 "SKIP_INSTALL": "1",
             }
-            for drift_exit in ("0", "1", "2"):
-                with self.subTest(drift_exit=drift_exit):
+            for drift_exit, with_optional in (("0", True), ("0", False), ("1", False), ("2", False)):
+                with self.subTest(drift_exit=drift_exit, with_optional=with_optional):
+                    if not with_optional:
+                        for name in ("codex", "claude"):
+                            (binaries / name).unlink(missing_ok=True)
                     result = subprocess.run(
                         ["/bin/sh", str(WRAPPER.with_name("docker-smoke-test.sh"))],
                         env={**env, "DRIFT_EXIT": drift_exit},
@@ -330,4 +333,6 @@ class ChecksOnlyTests(unittest.TestCase):
                         timeout=20,
                     )
                     self.assertEqual(result.returncode, 0 if drift_exit == "0" else 1, result.stdout + result.stderr)
+                    for name in ("codex", "claude"):
+                        self.assertEqual(f"Version evidence: {name}" in result.stdout, with_optional)
                     self.assertFalse((home / "update-marker").exists())

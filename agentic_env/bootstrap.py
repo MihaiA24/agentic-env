@@ -59,10 +59,10 @@ def _parse(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
             "Install or update the agent CLIs and skills, wire them, then run the doctor.\n"
-            "A new host gets OMP, Codex, Claude Code and the --skill-profile packs;\n"
-            "an existing host gets the latest CLIs, refreshes the roster skills it has, is\n"
-            "offered each missing roster skill until declined or installed, and loses\n"
-            "dropped skills nobody edited. Update this package first: git pull && uv tool install --force ."
+            "A new host gets OMP and the --skill-profile packs. Bootstrap updates Codex and\n"
+            "Claude Code only if already installed. It refreshes installed roster skills,\n"
+            "offers missing ones until declined or installed, and removes dropped skills\n"
+            "nobody edited. Update this package first: git pull && uv tool install --force ."
         )
     )
     parser.add_argument("--skip-install-agents", action="store_true", help="Skip the install-agents phase.")
@@ -109,7 +109,7 @@ def _parse(argv: list[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help=(
             "Let the two install phases prompt with their checkbox pickers instead of "
-            "installing the default CLIs and converging the skills."
+            "installing OMP, updating installed CLIs and converging the skills."
         ),
     )
     mode.add_argument("--yes", action="store_true", help="Never prompt: roster skills this host lacks are not offered.")
@@ -188,7 +188,7 @@ def _bootstrap_plan(args: argparse.Namespace) -> list[BootstrapPhase] | None:
             manifest = install_skills_mcps.load_skill_manifest(install_skills_mcps.SKILL_PACK_CONFIG_PATH)
             if manifest is None or manifest.profile(args.skill_profile) is None:
                 return None
-        install_args = ["--all", "--update", "--yes"]
+        install_args = ["--defaults", "--update", "--yes"]
         # Both MCP servers are opt-in: only Hermes, itself opt-in, registers them.
         skill_args = ["--converge", "--agent-rules"]
         skill_args.extend(["--skill-profile", args.skill_profile])

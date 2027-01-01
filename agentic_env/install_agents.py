@@ -371,9 +371,15 @@ def _install_desktop_client(client: str) -> bool:
 
 def _parse(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Install OMP/Codex/Claude; Hermes and the desktop ACP clients are opt-in."
+        description="Install OMP. Codex, Claude Code, Hermes and desktop ACP clients are opt-in."
     )
-    parser.add_argument(
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument(
+        "--defaults",
+        action="store_true",
+        help="Install OMP; --update also updates Codex and Claude Code if already installed",
+    )
+    selection.add_argument(
         "--all",
         action="store_true",
         help="Install OMP, Codex and Claude Code without prompting (Hermes and desktop clients remain opt-in)",
@@ -388,7 +394,7 @@ def _parse(argv: list[str]) -> argparse.Namespace:
         "--update",
         action="store_true",
         help=(
-            "Update OMP, Codex and Claude Code, skipping ones already current: installed OMP "
+            "Update selected CLIs, skipping ones already current: installed OMP "
             "and Claude Code run their own `update`; Codex reinstalls unless at or above both "
             "npm's latest release and the reviewed version; Hermes stays pinned"
         ),
@@ -413,16 +419,19 @@ def main(argv: list[str] | None = None) -> int:
         ok("agentic-install-agents: remote contract check passed")
         return 0
 
+    def optional_cli(name: str, label: str) -> Option:
+        return Option(name, label, args.all or (args.update and cmd_exists(name)))
+
     installers = [
         (Option("hermes", "Hermes Agent"), _install_hermes),
         (Option("omp", "OMP / Oh My Pi", True), lambda yes: _install_omp(yes, update=args.update)),
-        (Option("codex", "OpenAI Codex CLI", True), lambda yes: _install_codex(yes, update=args.update)),
-        (Option("claude", "Claude Code", True), lambda yes: _install_claude(yes, update=args.update)),
+        (optional_cli("codex", "OpenAI Codex CLI"), lambda yes: _install_codex(yes, update=args.update)),
+        (optional_cli("claude", "Claude Code"), lambda yes: _install_claude(yes, update=args.update)),
         (Option("t3code", "T3 Code desktop (macOS/Homebrew)"), lambda _: _install_desktop_client("t3code")),
         (Option("pycharm", "PyCharm desktop (macOS/Homebrew)"), lambda _: _install_desktop_client("pycharm")),
     ]
     rows = [option for option, _ in installers]
-    if args.all:
+    if args.defaults or args.all:
         picked = [option.value for option in rows if option.checked]
     elif args.client or non_interactive:
         picked = []

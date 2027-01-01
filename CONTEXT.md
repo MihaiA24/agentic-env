@@ -3,7 +3,7 @@
 ## Core terms
 
 - **Agent stack**
-  - The canonical local tooling set managed in this folder: `omp`, `codex`, `claude`, plus the opt-in `codebase-memory-mcp`, `hermes` and its `agentmemory` provider. `lean-ctx` was removed stack-wide on 2026-09-02 (ADR-0009).
+  - The local tooling set managed in this folder. `omp` is the only required agent CLI. `codex`, `claude`, `codebase-memory-mcp`, `hermes` and its `agentmemory` provider are opt-in. `lean-ctx` was removed stack-wide on 2026-09-02 (ADR-0009).
 
 - **Primary harness**
   - The agent the stack is chosen for and validated against: `omp`. Its wiring is mandatory: the installer enforces it, the smoke test verifies it, and the stack doctor fails without it. Every other agent is a supported agent or an installed agent; neither drives tool selection.
@@ -14,7 +14,7 @@
   - _Avoid_: Partially supported agent, authenticated agent
 
 - **Installed agent**
-  - An agent for which `agentic-env` installs the CLI (latest release, verified against its reviewed version floor) and the curated skills, and nothing more. `agentic-env` writes and diagnoses no MCP configuration for it, and the doctor only warns when the binary is missing. The installed agents are Claude Code and Codex (measured need for managed wiring: zero; `DECISIONS_AI_TOOLING.md` Harness → "Agent tiers").
+  - An agent for which `agentic-env` manages only the CLI and curated skills, with no MCP configuration. Codex and Claude Code are opt-in. The doctor warns only when an installed CLI falls below its reviewed version floor.
   - _Avoid_: Supported agent, secondary agent (unqualified)
 
 - **Clean host**
@@ -122,7 +122,7 @@ Every tracked tool or process is in exactly one state; the state names the bar f
     - `uv tool install --force .`
     - `agentic-bootstrap`
     - legacy split path:
-      - `agentic-install-agents --all --yes`
+      - `agentic-install-agents --defaults --yes`
       - `agentic-install-skills-mcps --skill-profile default --agent-rules --yes`
       - `agentic-configure-agent-mcps --yes`
   - _Avoid_: Deployment (unqualified; it can mean either fresh install or curated stack update)

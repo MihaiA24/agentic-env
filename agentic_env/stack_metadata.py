@@ -28,6 +28,9 @@ OPENAI_CODEX_PACKAGE: Final[str] = "@openai/codex@latest"
 CODEBASE_MEMORY_VERSION: Final[str] = "0.9.0"
 OBSCURA_VERSION: Final[str] = "0.3.0"
 SCRAPLING_VERSION: Final[str] = "0.5.4"
+# npm package `hunkdiff` provides the `hunk` command; the npm package `hunk` is unrelated.
+HUNK_PACKAGE: Final[str] = "hunkdiff@latest"
+HUNK_VERSION: Final[str] = "0.27.0"
 # lean-ctx is Rejected (ADR-0009). Reinstall pointer if semantic search need ever
 # fires: https://github.com/yvgude/lean-ctx v3.10.0 or newer — never 3.9.x (lossy
 # read-path default).
@@ -155,6 +158,13 @@ AGENTS_INSTALL_REMOTE_CONTRACT: Final[dict[str, dict[str, str | bool]]] = {
         "kind": REMOTE_KIND_NPM,
         "pinned": False,
         "reason": "Installs the latest release; the version floor (STACK_VERSION_FLOORS) is verified after install.",
+    },
+    "hunk": {
+        "label": "Hunk npm package",
+        "reference": HUNK_PACKAGE,
+        "kind": REMOTE_KIND_NPM,
+        "pinned": False,
+        "reason": "Linux installs the latest hunkdiff release and verifies the hunk command against HUNK_VERSION.",
     },
     "claude": {
         "label": "Claude installer script",

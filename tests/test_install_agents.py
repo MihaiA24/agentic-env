@@ -472,20 +472,24 @@ class InstallAgentsTests(unittest.TestCase):
         self.assertEqual([row.value for row in rows if row.checked], ["omp"])
 
 
-class WebToolTests(unittest.TestCase):
+class OptionalToolTests(unittest.TestCase):
     def test_selected_tools_run_once_without_installing_agents_even_after_failure(self) -> None:
-        with (
-            patch.object(install_agents, "interactive", return_value=True),
-            patch.object(install_agents, "_install_omp") as omp,
-            patch.object(install_agents, "_install_obscura", return_value=False) as obscura,
-            patch.object(install_agents, "_install_scrapling", return_value=True) as scrapling,
-        ):
-            self.assertEqual(install_agents.main(["--tool", "obscura", "--tool", "scrapling", "--tool", "obscura"]), 1)
-            omp.assert_not_called()
-            obscura.assert_called_once()
-            scrapling.assert_called_once()
+        for selected in (["hunk"], ["obscura", "hunk", "scrapling", "obscura", "hunk"]):
+            with (
+                self.subTest(selected=selected),
+                patch.object(install_agents, "interactive", return_value=True),
+                patch.object(install_agents, "_install_omp") as omp,
+                patch.object(install_agents, "_install_obscura", return_value=False) as obscura,
+                patch.object(install_agents, "_install_scrapling", return_value=True) as scrapling,
+                patch.object(install_agents, "_install_hunk", return_value=True) as hunk,
+            ):
+                args = [arg for tool in selected for arg in ("--tool", tool)]
+                self.assertEqual(install_agents.main(args), int("obscura" in selected))
+                omp.assert_not_called()
+                for name, installer in (("obscura", obscura), ("scrapling", scrapling), ("hunk", hunk)):
+                    self.assertEqual(installer.call_count, int(name in selected), name)
 
-    def test_default_and_all_never_manage_installed_web_tools(self) -> None:
+    def test_default_and_all_never_manage_installed_tools(self) -> None:
         with (
             patch.object(install_agents, "cmd_exists", return_value=True),
             patch.object(install_agents, "_install_omp", return_value=True),
@@ -493,11 +497,26 @@ class WebToolTests(unittest.TestCase):
             patch.object(install_agents, "_install_codex", return_value=True),
             patch.object(install_agents, "_install_obscura") as obscura,
             patch.object(install_agents, "_install_scrapling") as scrapling,
+            patch.object(install_agents, "_install_hunk") as hunk,
         ):
             for selection in ("--defaults", "--all"):
                 self.assertEqual(install_agents.main([selection, "--update", "--yes"]), 0)
             obscura.assert_not_called()
             scrapling.assert_not_called()
+            hunk.assert_not_called()
+
+    def test_picker_offers_tools_unchecked_and_installs_only_the_picked_one(self) -> None:
+        with (
+            patch.object(install_agents, "interactive", return_value=True),
+            patch.object(install_agents, "choose", return_value=["hunk"]) as choose,
+            patch.object(install_agents, "_install_omp") as omp,
+            patch.object(install_agents, "_install_hunk", return_value=True) as hunk,
+        ):
+            self.assertEqual(install_agents.main([]), 0)
+        omp.assert_not_called()
+        hunk.assert_called_once()
+        checked = {row.value: row.checked for row in choose.call_args.args[1]}
+        self.assertEqual([checked[name] for name in ("obscura", "scrapling", "hunk")], [False] * 3)
 
     def test_orphan_worker_is_not_overwritten(self) -> None:
         with tempfile.TemporaryDirectory() as home, patch.dict(os.environ, {"HOME": home, "PATH": ""}):
@@ -507,6 +526,123 @@ class WebToolTests(unittest.TestCase):
             self.assertEqual(install_agents.main(["--tool", "obscura", "--yes"]), 1)
             self.assertEqual(worker.read_bytes(), b"personal copy")
             self.assertFalse((worker.parent / "obscura").exists())
+
+
+class HunkTests(unittest.TestCase):
+    """`--tool hunk` against stand-in package managers on an isolated PATH: Homebrew on macOS, npm on Linux."""
+
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.prefix = Path(temporary.name)
+        self.bin = self.prefix / "bin"  # Where both package managers link commands.
+        self.tools = self.prefix / "tools"
+        self.bin.mkdir()
+        self.tools.mkdir()
+        self.log = self.prefix / "installs.log"
+        self.enterContext(patch.dict(os.environ, {"PATH": f"{self.bin}{os.pathsep}{self.tools}"}))
+        self.command(self.tools / "node", "echo v22.0.0")
+        self.publish("99.0.0")
+
+    def command(self, path: Path, body: str) -> None:
+        path.write_text(f"#!/bin/sh\n{body}\n", encoding="utf-8")
+        path.chmod(0o755)
+
+    def publish(self, version: str) -> None:
+        """Make both package managers install a Hunk that reports `version`."""
+        q = shlex.quote
+        release = self.prefix / "release"
+        self.command(release, f"echo {version}")
+        for name, query, install in (
+            ("brew", "--prefix", "install hunk"),
+            ("npm", "prefix -g", "install -g hunkdiff@latest"),
+        ):
+            self.command(
+                self.tools / name,
+                f'[ "$*" = {q(query)} ] && echo {q(str(self.prefix))} && exit 0\n'
+                f'[ "$*" = {q(install)} ] || exit 2\n'
+                f"echo {name} >> {q(str(self.log))}\n"
+                f"command -p cp {q(str(release))} {q(str(self.bin / 'hunk'))}",
+            )
+
+    def install(self, system: str) -> tuple[int, str]:
+        """Exit code and warnings of `--tool hunk` on `system`."""
+        with patch.object(platform, "system", return_value=system), patch.object(install_agents, "warn") as warn:
+            code = install_agents.main(["--tool", "hunk", "--yes"])
+        return code, "\n".join(call.args[0] for call in warn.call_args_list)
+
+    def installs(self) -> list[str]:
+        return self.log.read_text().splitlines() if self.log.exists() else []
+
+    def test_each_system_installs_once_with_its_own_package_manager(self) -> None:
+        for system, manager in (("Darwin", "brew"), ("Linux", "npm")):
+            with self.subTest(system=system):
+                self.log.unlink(missing_ok=True)
+                (self.bin / "hunk").unlink(missing_ok=True)
+                for _ in range(2):  # The second run keeps the installed command.
+                    self.assertEqual(self.install(system), (0, ""))
+                    self.assertEqual(self.installs(), [manager])
+
+    def test_outdated_hunk_is_never_upgraded_or_replaced(self) -> None:
+        for system in ("Darwin", "Linux"):
+            for directory in (self.bin, self.tools):  # The package manager's own copy, then another one.
+                with self.subTest(system=system, directory=directory.name):
+                    existing = directory / "hunk"
+                    self.command(existing, "echo 0.1.0")
+                    before = existing.read_bytes()
+                    code, warnings = self.install(system)
+                    self.assertEqual(code, 1)
+                    self.assertIn(f"update {existing} to", warnings)
+                    self.assertEqual(existing.read_bytes(), before)
+                    self.assertEqual(self.installs(), [])
+                    existing.unlink()
+
+    def test_current_hunk_from_another_installer_needs_no_package_manager(self) -> None:
+        for name in ("brew", "npm"):
+            (self.tools / name).unlink()
+        self.command(self.tools / "hunk", "echo 99.0.0")
+        for system in ("Darwin", "Linux"):
+            self.assertEqual(self.install(system), (0, ""))
+
+    def test_missing_prerequisite_fails_before_installing(self) -> None:
+        for system, command, body, message in (
+            ("Linux", "node", "echo v20.19.0", "Node.js 22"),
+            ("Linux", "npm", None, "npm"),
+            ("Darwin", "brew", None, "Homebrew"),
+        ):
+            with self.subTest(system=system, command=command):
+                path = self.tools / command
+                original = path.read_text(encoding="utf-8")
+                path.unlink()
+                if body:
+                    self.command(path, body)
+                code, warnings = self.install(system)
+                self.assertEqual(code, 1)
+                self.assertIn(message, warnings)
+                self.assertEqual(self.installs(), [])
+                path.write_text(original, encoding="utf-8")
+                path.chmod(0o755)
+
+    def test_failed_install_or_outdated_release_is_reported(self) -> None:
+        self.publish("0.1.0")  # For example a stale registry mirror or formula.
+        code, warnings = self.install("Darwin")
+        self.assertEqual(code, 1)
+        self.assertIn("version check", warnings)
+        (self.bin / "hunk").unlink()
+        self.command(
+            self.tools / "brew", f'[ "$1" = --prefix ] && echo {shlex.quote(str(self.prefix))} && exit 0\nexit 1'
+        )
+        code, warnings = self.install("Darwin")
+        self.assertEqual(code, 1)
+        self.assertIn("brew install failed", warnings)
+
+    def test_bin_directory_missing_from_path_fails_without_reinstalling(self) -> None:
+        with patch.dict(os.environ, {"PATH": str(self.tools)}):
+            for _ in range(2):
+                code, warnings = self.install("Darwin")
+                self.assertEqual(code, 1)
+                self.assertIn(f"add {self.bin} to PATH", warnings)
+        self.assertEqual(self.installs(), ["brew"])
 
 
 class DesktopClientTests(unittest.TestCase):

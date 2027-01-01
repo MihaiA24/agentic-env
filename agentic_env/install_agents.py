@@ -1,4 +1,4 @@
-"""Install agent CLIs, opt-in desktop ACP clients and web tools."""
+"""Install agent CLIs, opt-in desktop ACP clients and tools."""
 
 from __future__ import annotations
 
@@ -46,6 +46,8 @@ from .stack_metadata import (
     HERMES_INSTALL_SHA256,
     HERMES_INSTALL_URL,
     HERMES_TAG,
+    HUNK_PACKAGE,
+    HUNK_VERSION,
     OBSCURA_ARCHIVES,
     OBSCURA_RELEASE_BASE,
     OBSCURA_VERSION,
@@ -259,6 +261,20 @@ def _is_first_on_path(label: str, installed: Path) -> bool:
     return False
 
 
+def _prefix_command(label: str, query: list[str], name: str) -> Path | None:
+    """Resolve a binary under the package manager's global prefix."""
+    try:
+        result = subprocess.run(query, capture_output=True, text=True, check=True, timeout=60)
+    except (OSError, subprocess.SubprocessError) as exc:
+        warn(f"{label}: {query[0]} prefix lookup failed: {exc}")
+        return None
+    prefix = result.stdout.rstrip("\n")  # Only the line end: a path may end in a space.
+    if not os.path.isabs(prefix):
+        warn(f"{label}: `{' '.join(query)}` printed no absolute path: {escape(repr(prefix))}")
+        return None
+    return Path(prefix, "bin", name)
+
+
 def _install_codex(non_interactive: bool, *, update: bool = False) -> bool:
     if not cmd_exists("npm"):
         warn("npm is required to install OpenAI Codex CLI")
@@ -290,17 +306,8 @@ def _install_codex(non_interactive: bool, *, update: bool = False) -> bool:
     except (OSError, subprocess.CalledProcessError) as exc:
         warn(f"OpenAI Codex CLI: npm install failed: {exc}")
         return False
-    try:
-        prefix = subprocess.run(
-            ["npm", "prefix", "-g"], capture_output=True, text=True, check=True, timeout=60
-        ).stdout.rstrip("\n")  # Only npm's line end: a path may end in a space.
-    except (OSError, subprocess.SubprocessError) as exc:
-        warn(f"OpenAI Codex CLI: npm prefix lookup failed: {exc}")
-        return False
-    if not os.path.isabs(prefix):
-        warn(f"OpenAI Codex CLI: `npm prefix -g` printed no absolute path: {escape(repr(prefix))}")
-        return False
-    if not _is_first_on_path("OpenAI Codex CLI", Path(prefix, "bin", "codex")):
+    installed = _prefix_command("OpenAI Codex CLI", ["npm", "prefix", "-g"], "codex")
+    if installed is None or not _is_first_on_path("OpenAI Codex CLI", installed):
         return False
     if not cmd_version_at_least("codex", STACK_VERSION_FLOORS["codex"]):
         warn("OpenAI Codex CLI: installed version is below the reviewed version")
@@ -442,10 +449,48 @@ def _install_scrapling() -> bool:
     return True
 
 
+def _install_hunk() -> bool:
+    existing = shutil.which("hunk")
+    if existing:
+        if cmd_version_at_least(existing, HUNK_VERSION):
+            skip("Hunk: already installed; use `hunk update` or its package manager for updates")
+            return True
+        warn(f"Hunk: update {escape(existing)} to {HUNK_VERSION} or newer with the tool that installed it")
+        return False
+
+    if platform.system() == "Darwin":
+        if not cmd_exists("brew"):
+            warn("Hunk: Homebrew is required on macOS")
+            return False
+        query, install = ["brew", "--prefix"], ["brew", "install", "hunk"]
+    else:
+        # npm only warns when Node.js is older than a package's minimum.
+        if not cmd_exists("npm") or not cmd_version_at_least("node", "22.0.0"):
+            warn("Hunk: npm and Node.js 22 or newer are required")
+            return False
+        query, install = ["npm", "prefix", "-g"], ["npm", "install", "-g", HUNK_PACKAGE]
+    installed = _prefix_command("Hunk", query, "hunk")
+    if installed is None:
+        return False
+    # Present but not on PATH: reinstalling could upgrade it and would not fix PATH.
+    if not installed.exists():
+        info(f"Installing Hunk with {install[0]}...")
+        try:
+            run(install)
+        except (OSError, subprocess.CalledProcessError) as exc:
+            warn(f"Hunk: {install[0]} install failed: {exc}")
+            return False
+    if not _is_first_on_path("Hunk", installed):
+        return False
+    if not cmd_version_at_least("hunk", HUNK_VERSION):
+        warn("Hunk: installed command failed its version check")
+        return False
+    ok("Hunk: installed")
+    return True
+
+
 def _parse(argv: list[str]) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
-        description="Install OMP. Other agents, desktop ACP clients and web tools are opt-in."
-    )
+    parser = argparse.ArgumentParser(description="Install OMP. Other agents, desktop ACP clients and tools are opt-in.")
     selection = parser.add_mutually_exclusive_group()
     selection.add_argument(
         "--defaults",
@@ -455,7 +500,7 @@ def _parse(argv: list[str]) -> argparse.Namespace:
     selection.add_argument(
         "--all",
         action="store_true",
-        help="Install OMP, Codex and Claude Code (Hermes, desktop clients and web tools remain opt-in)",
+        help="Install OMP, Codex and Claude Code (Hermes, desktop clients and tools remain opt-in)",
     )
     parser.add_argument(
         "--client",
@@ -466,8 +511,8 @@ def _parse(argv: list[str]) -> argparse.Namespace:
     parser.add_argument(
         "--tool",
         action="append",
-        choices=("obscura", "scrapling"),
-        help="Install a user-wide web CLI; repeat for both. Does not configure MCP or change the browser",
+        choices=("obscura", "scrapling", "hunk"),
+        help="Install a user-wide CLI tool; repeat for more. Does not configure agents, MCP or the browser",
     )
     parser.add_argument(
         "--update",
@@ -510,6 +555,7 @@ def main(argv: list[str] | None = None) -> int:
         (Option("pycharm", "PyCharm desktop (macOS/Homebrew)"), lambda _: _install_desktop_client("pycharm")),
         (Option("obscura", "Obscura (headless browser and scrape worker)"), lambda _: _install_obscura()),
         (Option("scrapling", "Scrapling (HTML to Markdown via uv)"), lambda _: _install_scrapling()),
+        (Option("hunk", "Hunk (terminal diff viewer via Homebrew or npm)"), lambda _: _install_hunk()),
     ]
     rows = [option for option, _ in installers]
     if args.defaults or args.all:
@@ -517,7 +563,7 @@ def main(argv: list[str] | None = None) -> int:
     elif args.client or args.tool or non_interactive:
         picked = []
     else:
-        picked = choose("Select agents, desktop clients and web tools to install", rows)
+        picked = choose("Select agents, desktop clients and tools to install", rows)
     picked.extend(args.client or [])
     picked.extend(args.tool or [])
 

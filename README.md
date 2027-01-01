@@ -24,7 +24,7 @@ agentic-bootstrap
 | Command | Purpose |
 |---|---|
 | `agentic-bootstrap` | Install or update agents and skills, configure, then run doctor |
-| `agentic-install-agents` | Install OMP. Opt into Codex, Claude Code, Hermes, web tools or, on macOS, T3 Code and PyCharm. |
+| `agentic-install-agents` | Install OMP. Opt into Codex, Claude Code, Hermes, Hunk, web tools or, on macOS, T3 Code and PyCharm. |
 | `agentic-install-skills-mcps` | Install selected skills and MCP tooling |
 | `agentic-configure-agent-mcps` | Add missing managed entries; report existing drift |
 | `agentic-configure-acp` | Copy ACP JSON or add OMP to PyCharm/T3 Code without replacing existing settings |
@@ -59,6 +59,19 @@ Both picker rows start unchecked. `--defaults`, `--all` and unattended bootstrap
 
 - [Obscura](https://github.com/h4ckf0r0day/obscura) runs JavaScript. The installer verifies the release checksum and installs `obscura` and `obscura-worker` together in `~/.local/bin` on macOS and Linux (arm64 or x86-64). Put that directory on `PATH`. Try `obscura fetch https://docs.python.org/3/library/abc.html --dump markdown --quiet`.
 - [Scrapling](https://github.com/D4Vinci/Scrapling) extracts selected HTML into Markdown. The installer uses `uv tool install` with the `rag` extra, without downloading a browser. Put the directory printed by `uv tool dir --bin` on `PATH`. Try `scrapling extract get https://docs.python.org/3/library/abc.html abc.md --css-selector h1`.
+
+### Optional diff viewer
+
+Install [Hunk](https://hunk.dev/docs/start/install/) to review changes in a terminal:
+
+```bash
+agentic-install-agents --tool hunk --yes
+hunk diff --exclude-untracked
+```
+
+The installer uses Homebrew on macOS and the `hunkdiff` npm package on Linux (Node.js 22+). It keeps an existing `hunk` on `PATH`. If it's older than 0.27.0, upgrade it with its package manager.
+
+Hunk starts unchecked. `--defaults`, `--all` and unattended bootstrap skip it. The installer leaves your Git pager, agent skills and MCP settings alone. Run `hunk diff` without `--exclude-untracked` to include untracked files.
 
 ### Skills
 

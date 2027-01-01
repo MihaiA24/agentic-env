@@ -1,6 +1,6 @@
 # Agentic environment tools
 
-Install and maintain an OMP-primary agent stack. Hermes is [opt-in](#opt-in-hermes).
+OMP is the only required agent CLI. Codex, Claude Code and [Hermes](#opt-in-hermes) are optional.
 
 - [Decisions](DECISIONS_AI_TOOLING.md): operative policy and wiring.
 - [Stack overview](docs/stack-overview.md): architecture and research index.
@@ -24,7 +24,7 @@ agentic-bootstrap
 | Command | Purpose |
 |---|---|
 | `agentic-bootstrap` | Install or update agents and skills, configure, then run doctor |
-| `agentic-install-agents` | Install OMP and Codex. Opt into Claude Code, Hermes or, on macOS, T3 Code and PyCharm. |
+| `agentic-install-agents` | Install OMP. Opt into Codex, Claude Code, Hermes or, on macOS, T3 Code and PyCharm. |
 | `agentic-install-skills-mcps` | Install selected skills and MCP tooling |
 | `agentic-configure-agent-mcps` | Add missing managed entries; report existing drift |
 | `agentic-configure-acp` | Copy ACP JSON or add OMP to PyCharm/T3 Code without replacing existing settings |
@@ -37,9 +37,9 @@ Run on a terminal without selection flags, `agentic-install-agents` and `agentic
 
 `--yes` uses the flags as given without prompting. Without a terminal no picker can open, so pass flags.
 
-`agentic-bootstrap` installs OMP and Codex. **Claude Code is optional.** Select it in `agentic-install-agents` to install it. For automation, `agentic-install-agents --all --yes` includes Claude Code, while `--defaults --yes` installs only OMP and Codex. The skill targets are independent of CLI selection.
+`agentic-bootstrap` installs only OMP on a new host. To add another CLI, select it in `agentic-install-agents`. For automation, `agentic-install-agents --defaults --yes` installs OMP alone. `--all --yes` installs OMP, Codex and Claude Code. The `claude,codex` skill targets do not install either CLI.
 
-On an existing host, bootstrap runs `omp update` and, only if `claude` is on `PATH`, `claude update` on its configured release channel. Codex reinstalls unless it is at or above both npm's latest release and the reviewed version. An updater that cannot update its install, such as a Nix-managed OMP, may leave it in place. The run fails when the updater fails or the install ends below the reviewed version. It also fails when a freshly installed OMP or Codex is not the `omp` or `codex` that `PATH` runs. It never removes the other one.
+Bootstrap updates OMP. It updates Codex and Claude Code only if their commands are on `PATH`. OMP and Claude Code use their own `update` commands. Claude follows its configured release channel. Codex reinstalls unless it is at or above both npm's latest release and the reviewed version. An updater that cannot update its install, such as a Nix-managed OMP, may leave it in place. The run fails when the updater fails or the install ends below the reviewed version. It also fails when a freshly installed OMP or Codex is not the `omp` or `codex` that `PATH` runs. It never removes the other one.
 
 Bootstrap then converges the skills using the [skills lock](#refresh-skills-on-an-existing-omp-host). It updates a global `skills` binary and the [agent rules](#agent-rules), removes unchanged OMP-excluded and retired descriptors that `agentic-env` installed (the old `ponytail` stub that shadowed the pack skill), and ends with the doctor. It neither installs nor updates [Hermes and its `agentmemory` provider](#opt-in-hermes) or [`codebase-memory-mcp`](#opt-in-code-graph). Use `--configure-no-skills` to skip both adding and removing descriptors. `agentic-bootstrap --yes` never prompts, so missing roster skills stay unoffered. `agentic-bootstrap --interactive` lets its two install phases open their pickers instead of converging.
 

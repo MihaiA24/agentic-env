@@ -3,7 +3,7 @@
 ## Core terms
 
 - **Agent stack**
-  - The canonical local tooling set managed in this folder: `omp` and `codex`, plus the opt-in `claude`, `codebase-memory-mcp`, `hermes` and its `agentmemory` provider. `lean-ctx` was removed stack-wide on 2026-09-02 (ADR-0009).
+  - The local tooling set managed in this folder. `omp` is the only required agent CLI. `codex`, `claude`, `codebase-memory-mcp`, `hermes` and its `agentmemory` provider are opt-in. `lean-ctx` was removed stack-wide on 2026-09-02 (ADR-0009).
 
 - **Primary harness**
   - The agent the stack is chosen for and validated against: `omp`. Its wiring is mandatory: the installer enforces it, the smoke test verifies it, and the stack doctor fails without it. Every other agent is a supported agent or an installed agent; neither drives tool selection.
@@ -14,7 +14,7 @@
   - _Avoid_: Partially supported agent, authenticated agent
 
 - **Installed agent**
-  - An agent for which `agentic-env` manages only the CLI and curated skills, with no MCP configuration. Codex is installed by default. Claude Code is opt-in. The doctor warns about a missing Codex or either installed CLI below its reviewed version floor.
+  - An agent for which `agentic-env` manages only the CLI and curated skills, with no MCP configuration. Codex and Claude Code are opt-in. The doctor warns only when an installed CLI falls below its reviewed version floor.
   - _Avoid_: Supported agent, secondary agent (unqualified)
 
 - **Clean host**

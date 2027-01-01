@@ -72,8 +72,8 @@ if [ "$SKIP_INSTALL" != "1" ]; then
   run_cmd "uv tool install --force --python \"$_python\" ."
   echo "[3/5] Running one-shot bootstrap"
   run_cmd "agentic-bootstrap"
-  # Claude skill links are independent of CLI installation.
-  for command in claude hermes agentmemory codebase-memory-mcp; do
+  # Skill destinations do not require the corresponding agent CLIs.
+  for command in codex claude hermes agentmemory codebase-memory-mcp; do
     if command -v "$command" >/dev/null 2>&1; then
       echo "Default bootstrap installed the opt-in $command" >&2
       exit 1
@@ -109,10 +109,12 @@ require_command() {
   fi
 }
 
-set -- omp codex
-if command -v claude >/dev/null 2>&1; then
-  set -- "$@" claude
-fi
+set -- omp
+for command in codex claude; do
+  if command -v "$command" >/dev/null 2>&1; then
+    set -- "$@" "$command"
+  fi
+done
 for command in agentic-bootstrap agentic-install-agents agentic-install-skills-mcps \
   agentic-configure-agent-mcps agentic-stack-doctor \
   agentic-skill-drift "$@"; do
